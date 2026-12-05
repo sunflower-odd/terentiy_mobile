@@ -27,6 +27,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import ru.terentiy.mobile.ui.events.title
+import ru.terentiy.mobile.ui.events.subtitle
 import ru.terentiy.mobile.R
 import ru.terentiy.mobile.core.time.TimeFormat
 import ru.terentiy.mobile.domain.WatchState
@@ -121,8 +123,8 @@ fun HomeContent(
 
                 state.alert?.let { alert ->
                     AlertCard(
-                        title = stringResource(R.string.event_fall),
-                        statement = stringResource(R.string.event_basis),
+                        title = alert.title(),
+                        statement = alert.subtitle(),
                         time = alert.capturedAt?.let { TimeFormat.smart(it) }.orEmpty(),
                         onOpen = { onOpenEvent(alert.id) },
                         onDismiss = onDismissAlert,

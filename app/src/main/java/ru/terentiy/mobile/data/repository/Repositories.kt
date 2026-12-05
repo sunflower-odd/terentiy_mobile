@@ -1,12 +1,15 @@
 package ru.terentiy.mobile.data.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import ru.terentiy.mobile.domain.EventHistoryKey
 import ru.terentiy.mobile.domain.Agent
 import ru.terentiy.mobile.domain.CurrentFrame
 import ru.terentiy.mobile.domain.FallEvent
 import ru.terentiy.mobile.domain.MediaPayload
 import ru.terentiy.mobile.domain.SessionState
 import ru.terentiy.mobile.domain.Zone
+import ru.terentiy.mobile.domain.ZoneRule
 import ru.terentiy.mobile.domain.ZoneBindingSession
 import ru.terentiy.mobile.domain.ZoneDraft
 import ru.terentiy.mobile.domain.ZonePatch
@@ -61,6 +64,9 @@ interface AgentsRepository {
 }
 
 interface EventsRepository {
+    val historyKey: Flow<EventHistoryKey?> get() = flowOf(EventHistoryKey.Demo)
+
+    fun localEvents(key: EventHistoryKey): Flow<List<FallEvent>> = flowOf(emptyList())
 
     /** Вся история домохозяйства, от новых к старым. Пагинации в контракте нет. */
     suspend fun events(agentId: String? = null): List<FallEvent>
@@ -83,6 +89,8 @@ interface ZonesRepository {
     suspend fun zones(agentId: String, cameraId: String): List<Zone>
 
     suspend fun create(agentId: String, cameraId: String, draft: ZoneDraft): Zone
+
+    suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone
 
     /**
      * Изменить часть зоны. [revision] — номер правки, которую видел пользователь;

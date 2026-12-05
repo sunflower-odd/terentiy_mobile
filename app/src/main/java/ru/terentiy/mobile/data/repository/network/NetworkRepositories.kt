@@ -16,6 +16,9 @@ import ru.terentiy.mobile.data.remote.MediaDownloader
 import ru.terentiy.mobile.data.remote.MobileActivationRequestDto
 import ru.terentiy.mobile.data.remote.MobileLoginRequestDto
 import ru.terentiy.mobile.data.remote.StartZoneBindingRequestDto
+import ru.terentiy.mobile.data.remote.EnableMonitoringDto
+import ru.terentiy.mobile.data.remote.DisableMonitoringDto
+import ru.terentiy.mobile.data.remote.toWire
 import ru.terentiy.mobile.data.remote.TerentiyApi
 import ru.terentiy.mobile.data.remote.toDomain
 import ru.terentiy.mobile.data.repository.AgentsRepository
@@ -26,6 +29,7 @@ import ru.terentiy.mobile.data.repository.EventsRepository
 import ru.terentiy.mobile.domain.Agent
 import ru.terentiy.mobile.domain.CurrentFrame
 import ru.terentiy.mobile.domain.Zone
+import ru.terentiy.mobile.domain.ZoneRule
 import ru.terentiy.mobile.domain.ZonePatch
 import ru.terentiy.mobile.domain.ZoneBindingSession
 import ru.terentiy.mobile.domain.ZoneDraft
@@ -189,6 +193,15 @@ class NetworkZonesRepository @Inject constructor(
 
     override suspend fun create(agentId: String, cameraId: String, draft: ZoneDraft): Zone =
         unsupportedAs(AppError.ZonesUnsupported) { api.createZone(agentId, cameraId, draft.toRequest()).toDomain() }
+
+    override suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone = authorized {
+        if (enabled) {
+            val body = EnableMonitoringDto(zone.revision, rules.map { it.toWire() })
+            api.enableMonitoring(zone.agentId, zone.cameraId, zone.id, body).toDomain()
+        } else {
+            api.disableMonitoring(zone.agentId, zone.cameraId, zone.id, DisableMonitoringDto(zone.revision)).toDomain()
+        }
+    }
 
     override suspend fun patch(agentId: String, cameraId: String, zoneId: String, revision: Int, patch: ZonePatch): Zone =
         unsupportedAs(AppError.ZonesUnsupported) {

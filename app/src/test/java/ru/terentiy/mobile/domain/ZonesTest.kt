@@ -53,9 +53,8 @@ class ZonesTest {
         assertEquals("Дверь", create.name)
         assertEquals(0.123457, create.polygon.single()[0], 1e-9)
         assertEquals("f1", create.referenceFrameId)
-        assertEquals(true, create.enabled)
         assertEquals("enter", create.rules.single().trigger)
         assertEquals("Дверь", ZonePatch(name = " Дверь ").toRequest(revision = 4).name)
-        assertEquals(4, ZonePatch(enabled = false).toRequest(revision = 4).revision)
+        assertEquals(4, ZonePatch(name = "test").toRequest(revision = 4).revision)
     }
 }

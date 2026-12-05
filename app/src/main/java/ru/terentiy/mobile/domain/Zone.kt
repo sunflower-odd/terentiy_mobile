@@ -31,6 +31,7 @@ data class Zone(
     val revision: Int = 1,
     /** Переключатель: выключенная зона хранится, но тревог не даёт. */
     val enabled: Boolean = true,
+    val enabledAt: Instant? = null,
     /** Условия тревоги. Приложение показывает и меняет первое; остальные сохраняет как есть. */
     val rules: List<ZoneRule> = listOf(ZoneRule()),
 ) {
@@ -49,6 +50,7 @@ data class ZoneRule(
     val id: String? = null,
     val trigger: ZoneTrigger = ZoneTrigger.ENTER,
     val schedule: ZoneSchedule? = null,
+    val holdSeconds: Int = 0,
 )
 
 /** Что считается тревогой: человек вошёл в зону или вышел из неё. */
@@ -66,7 +68,7 @@ enum class ZoneTrigger(val wire: String) {
  * времени. Если [to] раньше [from], промежуток идёт через полночь
  * (22:00–07:00). Начало входит в промежуток, конец — нет.
  */
-data class ZoneSchedule(val from: LocalTime, val to: LocalTime) {
+data class ZoneSchedule(val from: LocalTime, val to: LocalTime, val timeZone: String? = null) {
 
     val overnight: Boolean get() = to < from
 
@@ -105,6 +107,9 @@ data class ZoneBindingSession(
     val expiresAt: Instant?,
     val observation: ZoneObservation?,
     val failure: ZoneBindingFailure?,
+    val accepted: Int = 0,
+    val required: Int? = null,
+    val recommendedStandSeconds: Int,
 )
 
 enum class ZoneBindingState(val wire: String, val terminal: Boolean) {
@@ -155,12 +160,11 @@ data class CurrentFrame(
     val height: Int,
 )
 
-/** Новая зона: контур на кадре [referenceFrameId], переключатель и условия тревоги. */
+/** Новая выключенная зона с контуром на кадре [referenceFrameId] и условиями тревоги. */
 data class ZoneDraft(
     val name: String,
     val polygon: List<ZonePoint>,
     val referenceFrameId: String,
-    val enabled: Boolean = true,
     val rules: List<ZoneRule> = listOf(ZoneRule()),
 )
 
@@ -171,10 +175,9 @@ data class ZoneDraft(
 data class ZonePatch(
     val name: String? = null,
     val redraw: ZoneRedraw? = null,
-    val enabled: Boolean? = null,
     val rules: List<ZoneRule>? = null,
 ) {
-    val empty: Boolean get() = name == null && redraw == null && enabled == null && rules == null
+    val empty: Boolean get() = name == null && redraw == null && rules == null
 }
 
 data class ZoneRedraw(val polygon: List<ZonePoint>, val referenceFrameId: String)

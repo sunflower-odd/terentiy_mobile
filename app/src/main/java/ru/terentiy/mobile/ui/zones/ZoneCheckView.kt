@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +76,16 @@ internal fun ZoneCheckView(check: ZoneCheck, actions: ZonesActions) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            check.recommendedStandSeconds?.let { seconds ->
+                Text(
+                    text = pluralStringResource(R.plurals.zone_check_stand_duration, seconds, seconds),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            check.required?.let { required ->
+                Text(stringResource(R.string.zone_check_progress, check.accepted, required))
+            }
             SecondaryButton(text = stringResource(R.string.zone_check_cancel), onClick = actions.cancelCheck)
         }
 

@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import ru.terentiy.mobile.data.repository.EventsRepository
+import ru.terentiy.mobile.domain.EventHistoryKey
+import ru.terentiy.mobile.data.repository.MobileEventDelivery
 import ru.terentiy.mobile.data.repository.AuthRepository
 import ru.terentiy.mobile.domain.SessionState
 
@@ -27,10 +31,21 @@ import ru.terentiy.mobile.domain.SessionState
 @HiltViewModel
 class RootViewModel @Inject constructor(
     private val auth: AuthRepository,
+    private val delivery: MobileEventDelivery,
+    private val events: EventsRepository,
 ) : ViewModel() {
 
     val sessionState: StateFlow<SessionState?> = auth.sessionState
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    suspend fun pollEvents(onNetworkHistory: () -> Unit) {
+        events.historyKey.collectLatest { key ->
+            if (key != null && key != EventHistoryKey.Demo) {
+                onNetworkHistory()
+                delivery.poll(key)
+            }
+        }
+    }
 
     init {
         viewModelScope.launch { auth.restoreServerUrl() }

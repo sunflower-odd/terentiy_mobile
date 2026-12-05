@@ -325,8 +325,8 @@ class TerentiyApiContractTest {
         val request = server.takeRequest()
         assertEquals("/api/v1/agents/agent-1/cameras/camera-1/zones", request.path)
         val body = json.parseToJsonElement(request.body.readUtf8()).jsonObject
-        // Правило по умолчанию не отправляется: такую зону примет и сервер без правил.
-        assertEquals(setOf("name", "polygon", "reference_frame_id"), body.keys)
+        assertEquals(setOf("name", "polygon", "reference_frame_id", "rules"), body.keys)
+        assertEquals("""[{"trigger":"enter"}]""", body["rules"].toString())
         assertEquals("z1", zone.id)
         assertEquals(ru.terentiy.mobile.domain.ZoneState.DRAFT, zone.state)
     }
@@ -358,7 +358,7 @@ class TerentiyApiContractTest {
 
         val error = runCatching {
             apiCall(errorMapper) {
-                api.patchZone("agent-1", "camera-1", "z1", ZonePatchRequestDto(revision = 1, enabled = false))
+                api.patchZone("agent-1", "camera-1", "z1", ZonePatchRequestDto(revision = 1, name = "test"))
             }
         }.exceptionOrNull()
 
@@ -395,7 +395,7 @@ class TerentiyApiContractTest {
             ru.terentiy.mobile.domain.ZoneRule(
                 id = "r1",
                 trigger = ru.terentiy.mobile.domain.ZoneTrigger.EXIT,
-                schedule = ru.terentiy.mobile.domain.ZoneSchedule(java.time.LocalTime.of(22, 0), java.time.LocalTime.of(7, 0)),
+                schedule = ru.terentiy.mobile.domain.ZoneSchedule(java.time.LocalTime.of(22, 0), java.time.LocalTime.of(7, 0), "Europe/Moscow"),
             ),
             zone.rule,
         )
@@ -403,18 +403,17 @@ class TerentiyApiContractTest {
     }
 
     @Test
-    fun `PATCH отправляет только изменённое`() = runTest {
+    fun `отключение наблюдения отправляет только ревизию`() = runTest {
         respond(200, zoneBody.format(""))
 
-        api.patchZone("agent-1", "camera-1", "z1", ru.terentiy.mobile.domain.ZonePatch(enabled = false).toRequest(revision = 3))
+        api.disableMonitoring("agent-1", "camera-1", "z1", DisableMonitoringDto(3))
 
         val request = server.takeRequest()
-        assertEquals("PATCH", request.method)
-        assertEquals("/api/v1/agents/agent-1/cameras/camera-1/zones/z1", request.path)
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/agents/agent-1/cameras/camera-1/zones/z1/monitoring/disable", request.path)
         val body = json.parseToJsonElement(request.body.readUtf8()).jsonObject
-        assertEquals(setOf("revision", "enabled"), body.keys)
+        assertEquals(setOf("revision"), body.keys)
         assertEquals("3", body["revision"]!!.jsonPrimitive.content)
-        assertEquals("false", body["enabled"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -446,10 +445,43 @@ class TerentiyApiContractTest {
         )
     }
 
+    @Test
+    fun `повторное включение сохраняет задержку и пояс с сервера`() = runTest {
+        val rule = """{"rule_id":"r1","trigger":"exit","schedule":{"from":"22:00","to":"07:00","time_zone":"Europe/Moscow"},"hold_seconds":10}"""
+        val extra = ""","rules":[$rule],"enabled":false,"revision":3"""
+        respond(200, """{"items":[${zoneBody.format(extra)}]}""")
+        val zone = api.zones("a", "c").toDomain().single()
+        server.takeRequest()
+        respond(200, zoneBody.format(""","enabled":true,"revision":4"""))
+        val updated = api.enableMonitoring("a", "c", zone.id,
+            EnableMonitoringDto(zone.revision, zone.rules.map { it.toWire("Asia/Tokyo") }))
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/agents/a/cameras/c/zones/z1/monitoring/enable", request.path)
+        assertEquals(json.parseToJsonElement("""{"revision":3,"rules":[$rule]}"""),
+            json.parseToJsonElement(request.body.readUtf8()))
+        assertEquals(4, updated.revision)
+    }
+
+    @Test
+    fun `доставка событий и подтверждение без тела`() = runTest {
+        respond(200, """{"items":[{"event_id":"e1","type":"zone","agent_id":"a","camera_id":"c","triggered_at":"2026-11-25T15:00:00Z","trigger":"enter","zone_name":"Дверь"}]}""")
+        val event = api.mobileEvents().items.single()
+        assertEquals("/api/v1/mobile/events?limit=100", server.takeRequest().path)
+        assertEquals("Дверь", event.zoneName)
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.acknowledgeEvent(event.eventId)
+        val ack = server.takeRequest()
+        assertEquals("POST", ack.method)
+        assertEquals("/api/v1/mobile/events/e1/acknowledgement", ack.path)
+        assertEquals(0L, ack.bodySize)
+    }
+
     // Тела — из `SqlAlchemyZoneService._session_json` (terentiy_ai, 2b81111).
     private fun sessionBody(state: String, observation: String = "null", failure: String = "null") = """
         {"binding_session_id":"s1","zone_id":"z1","zone_version":2,"state":"$state",
          "started_at":"2026-11-02T10:00:00Z","expires_at":"2026-11-02T10:01:00Z",
+         "recommended_stand_seconds":3,
          "progress":{"accepted_observations":1,"required_observations":6,"last_observation":$observation},
          "binding":null,"failure":$failure}
     """.trimIndent()
@@ -467,6 +499,7 @@ class TerentiyApiContractTest {
         assertEquals("s1", session.id)
         assertEquals(ru.terentiy.mobile.domain.ZoneBindingState.WAITING_FOR_FRAME, session.state)
         assertNull(session.observation)
+        assertEquals(3, session.recommendedStandSeconds)
     }
 
     @Test
@@ -479,6 +512,7 @@ class TerentiyApiContractTest {
 
         assertEquals("/api/v1/agents/agent-1/cameras/camera-1/zones/z1/binding-sessions/s1", server.takeRequest().path)
         assertEquals(ru.terentiy.mobile.domain.ZoneBindingState.COLLECTING, session.state)
+        assertEquals(3, session.recommendedStandSeconds)
         assertEquals("m1", session.observation?.mediaId)
         assertEquals(0.41f, session.observation?.point?.x ?: 0f, 0.0001f)
         assertEquals(false, session.observation?.inZone)

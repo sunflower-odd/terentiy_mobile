@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.terentiy.mobile.ui.events.title
+import ru.terentiy.mobile.ui.events.subtitle
 import ru.terentiy.mobile.R
 import ru.terentiy.mobile.core.time.TimeFormat
 import ru.terentiy.mobile.ui.common.IconArrowBack
@@ -110,7 +112,7 @@ fun EventDetailContent(
             val event = state.event ?: return@Column
 
             Text(
-                text = stringResource(R.string.event_fall),
+                text = event.title(),
                 style = MaterialTheme.typography.headlineMedium,
             )
             Text(
@@ -120,18 +122,19 @@ fun EventDetailContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            FrameBlock(state = state, onRetryFrame = onRetryFrame)
+            if (event.frameMediaId.isNotBlank()) FrameBlock(state = state, onRetryFrame = onRetryFrame)
 
             // Формулировка утвердительная, как в модели сервера, но рядом всегда
             // стоит основание: решение приняли правила по позе человека, а не
             // человек. Пользователь должен понимать, что именно он видит.
-            Surface(
+            val subtitle = event.subtitle()
+            if (subtitle.isNotBlank()) Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = stringResource(R.string.event_basis),
+                    text = subtitle,
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -140,7 +143,7 @@ fun EventDetailContent(
                 )
             }
 
-            PrimaryButton(
+            if (event.clipMediaId.isNotBlank()) PrimaryButton(
                 text = stringResource(R.string.event_play_clip),
                 onClick = { onPlayClip(event.clipMediaId) },
             )

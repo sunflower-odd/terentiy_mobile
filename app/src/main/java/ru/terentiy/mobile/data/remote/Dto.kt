@@ -112,6 +112,7 @@ data class ZoneDto(
     val version: Int = 1,
     val revision: Int = 1,
     val enabled: Boolean = true,
+    @SerialName("enabled_at") val enabledAt: String? = null,
     /** `null` — сервер без правил (до 0004_zone_rules): у зоны правило по умолчанию. */
     val rules: List<ZoneRuleDto>? = null,
 )
@@ -129,6 +130,7 @@ data class ZoneRuleDto(
     @SerialName("rule_id") val ruleId: String? = null,
     val trigger: String,
     val schedule: ZoneScheduleDto? = null,
+    @SerialName("hold_seconds") val holdSeconds: Int = 0,
 )
 
 /** Время — `HH:mm` в часовом поясе [timeZone] (IANA, например `Europe/Moscow`). */
@@ -139,22 +141,20 @@ data class ZoneScheduleDto(
     @SerialName("time_zone") val timeZone: String,
 )
 
-/**
- * Тело `POST …/zones`. Лишних полей сервер не принимает (`additionalProperties: false`).
- * [enabled] и [rules], равные значениям сервера по умолчанию (включена, «вход,
- * всегда»), Json приложения не отправляет: такую зону примет и сервер без правил.
- */
+/** Новая зона создаётся выключенной. */
 @Serializable
 data class ZoneRequestDto(
     val name: String,
     val polygon: List<List<Double>>,
     @SerialName("reference_frame_id") val referenceFrameId: String,
-    val enabled: Boolean = true,
-    val rules: List<ZoneRuleDto> = DEFAULT_ZONE_RULES,
+    val rules: List<ZoneRuleDto>,
 )
 
-/** Правило новой зоны на сервере, если `rules` не передан. */
-val DEFAULT_ZONE_RULES: List<ZoneRuleDto> = listOf(ZoneRuleDto(trigger = "enter"))
+@Serializable
+data class EnableMonitoringDto(val revision: Int, val rules: List<ZoneRuleDto>)
+
+@Serializable
+data class DisableMonitoringDto(val revision: Int)
 
 /**
  * Тело `PATCH …/zones/{zone_id}`: [revision] и только изменённые поля — `null`
@@ -166,7 +166,6 @@ data class ZonePatchRequestDto(
     val name: String? = null,
     val polygon: List<List<Double>>? = null,
     @SerialName("reference_frame_id") val referenceFrameId: String? = null,
-    val enabled: Boolean? = null,
     val rules: List<ZoneRuleDto>? = null,
 )
 
@@ -185,12 +184,19 @@ data class ZoneBindingSessionDto(
     val state: String = "",
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
+    @SerialName("recommended_stand_seconds") val recommendedStandSeconds: Int,
     val progress: ZoneBindingProgressDto? = null,
     val failure: ZoneBindingFailureDto? = null,
-)
+) {
+    init {
+        require(recommendedStandSeconds > 0) { "recommended_stand_seconds must be positive" }
+    }
+}
 
 @Serializable
 data class ZoneBindingProgressDto(
+    @SerialName("accepted_observations") val accepted: Int = 0,
+    @SerialName("required_observations") val required: Int? = null,
     @SerialName("last_observation") val lastObservation: ZoneAnchorObservationDto? = null,
 )
 
@@ -206,3 +212,22 @@ data class NormalizedPointDto(val x: Double, val y: Double)
 
 @Serializable
 data class ZoneBindingFailureDto(val code: String? = null)
+
+@Serializable
+data class MobileEventListDto(val items: List<MobileEventDto>)
+
+@Serializable
+data class MobileEventDto(
+    @SerialName("event_id") val eventId: String,
+    val type: String,
+    @SerialName("agent_id") val agentId: String,
+    @SerialName("camera_id") val cameraId: String,
+    @SerialName("triggered_at") val triggeredAt: String,
+    @SerialName("zone_id") val zoneId: String? = null,
+    @SerialName("zone_name") val zoneName: String? = null,
+    val trigger: String? = null,
+    @SerialName("rule_ids") val ruleIds: List<String> = emptyList(),
+    @SerialName("frame_id") val frameId: String? = null,
+    @SerialName("frame_media_id") val frameMediaId: String? = null,
+    @SerialName("timeout_seconds") val timeoutSeconds: Int? = null,
+)

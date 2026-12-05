@@ -15,3 +15,7 @@ data class Agent(
     val online: Boolean,
     val hasFreshFrame: Boolean = false,
 )
+
+/** Камера, которую приложение открывает по умолчанию. */
+fun List<Agent>.preferredCamera(): Agent? =
+    firstOrNull { it.online && it.hasFreshFrame } ?: firstOrNull { it.online } ?: firstOrNull()

@@ -65,7 +65,7 @@ internal fun FrameFullScreen(
     onClose: () -> Unit,
 ) {
     val transform = remember { mutableStateOf<FrameTransform?>(null) }
-    val editing = state.editing
+    val editing = state.editing && !state.frameLoading && !state.saving
     val points = state.edited?.points
 
     // Отступов от системных панелей и выреза камеры здесь нет: окно диалога и так
