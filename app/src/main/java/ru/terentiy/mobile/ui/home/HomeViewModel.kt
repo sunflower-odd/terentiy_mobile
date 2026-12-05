@@ -17,6 +17,7 @@ import ru.terentiy.mobile.core.error.messageRes
 import ru.terentiy.mobile.data.local.AppSettings
 import ru.terentiy.mobile.data.repository.AgentsFeed
 import ru.terentiy.mobile.data.repository.EventFeed
+import ru.terentiy.mobile.domain.preferredCamera
 import ru.terentiy.mobile.domain.Agent
 import ru.terentiy.mobile.domain.FallEvent
 import ru.terentiy.mobile.domain.WatchState
@@ -65,7 +66,7 @@ class HomeViewModel @Inject constructor(
         HomeUiState(
             userName = userName,
             agents = agents.agents,
-            watchState = WatchStatus.of(agents.agents, serverReachable),
+            watchState = WatchStatus.of(listOfNotNull(agents.agents.preferredCamera()), serverReachable),
             unseenCount = events.unseenCount,
             alert = events.latestUnseen?.takeIf { it.id != dismissedId },
             firstLoad = agents.firstLoad,

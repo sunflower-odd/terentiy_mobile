@@ -4,7 +4,11 @@ import java.time.Duration
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import ru.terentiy.mobile.domain.EventHistoryKey
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +74,8 @@ abstract class PollingFeed(interval: Duration) {
             try {
                 load()
                 backoff.success()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 // Репозитории отдают только AppError, но полагаться на это в
                 // цикле опроса нельзя: неожиданное исключение не должно
@@ -122,31 +128,84 @@ class EventFeed @Inject constructor(
     /** Идентификаторы, уже записанные в журнал: одно событие — одна строка. */
     private val logged = mutableSetOf<String>()
 
+    private val historyLock = Mutex()
+    private var key: EventHistoryKey? = null
+    private var local = emptyList<FallEvent>()
+    private var remote = emptyList<FallEvent>()
+    private var localLoaded = false
+
+    init {
+        scope.launch {
+            events.historyKey.collectLatest { selected ->
+                historyLock.withLock { selectHistory(selected) }
+                if (selected != null) events.localEvents(selected).collect { saved ->
+                    historyLock.withLock {
+                        if (key == selected) {
+                            local = saved
+                            localLoaded = true
+                            val seen = seenStore.state(selected).first()
+                            _state.update { it.copy(events = merged(), seen = seen) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     override suspend fun load() {
-        val fresh = events.events()
-        logReasons(fresh)
-        // Знак ставится по самому свежему событию и только при первом чтении:
-        // история, существовавшая до активации, не должна выглядеть непросмотренной.
-        seenStore.initialiseWatermark(fresh.firstNotNullOfOrNull { it.capturedAt })
-        seenStore.prune(fresh.map { it.id }.toSet())
-        // Отметки читаются здесь, а не собираются фоновым сбором: состояние
-        // получается предсказуемым, а мгновенное обновление после открытия
-        // события обеспечивает markSeen.
-        val seen = seenStore.state.first()
-        _state.update {
-            it.copy(events = fresh, seen = seen, firstLoad = false, error = null, loadedAt = Instant.now())
+        val selected = events.historyKey.first()
+        historyLock.withLock { selectHistory(selected) }
+        if (selected == null) return
+        try {
+            val fresh = events.events()
+            if (events.historyKey.first() != selected) return
+            historyLock.withLock {
+                if (key != selected) return
+                remote = fresh
+                logReasons(fresh)
+                seenStore.initialiseWatermark(selected, fresh.firstNotNullOfOrNull { it.capturedAt })
+                val all = merged()
+                if (localLoaded || selected == EventHistoryKey.Demo) {
+                    seenStore.prune(selected, all.map { it.id }.toSet())
+                }
+                val seen = seenStore.state(selected).first()
+                _state.update {
+                    it.copy(events = all, seen = seen, firstLoad = false, error = null, loadedAt = Instant.now())
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            historyLock.withLock {
+                if (key == selected) _state.update {
+                    it.copy(firstLoad = false, error = if (error is AppError) error else AppError.Unexpected(error))
+                }
+            }
+            throw error
         }
     }
 
     override fun onError(error: AppError) {
         Timber.w("Не удалось обновить события | error=%s", error::class.simpleName)
-        _state.update { it.copy(firstLoad = false, error = error) }
     }
 
-    suspend fun markSeen(id: String) {
-        seenStore.markSeen(id)
-        // Список обновляется сразу: ждать следующего опроса, чтобы точка у
-        // открытого события погасла, было бы странно.
+    private fun selectHistory(selected: EventHistoryKey?) {
+        if (selected == key) return
+        key = selected
+        local = emptyList()
+        localLoaded = false
+        remote = emptyList()
+        logged.clear()
+        _state.value = EventFeedState()
+    }
+
+    private fun merged(): List<FallEvent> =
+        (remote + local).distinctBy { it.id }.sortedByDescending { it.capturedAt }
+
+    suspend fun markSeen(id: String) = historyLock.withLock {
+        val selected = key ?: return@withLock
+        if (_state.value.events.none { it.id == id }) return@withLock
+        seenStore.markSeen(selected, id)
         _state.update { it.copy(seen = it.seen.copy(ids = it.seen.ids + id)) }
     }
 

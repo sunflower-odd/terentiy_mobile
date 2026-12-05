@@ -127,12 +127,12 @@ class HistoryAndProfileTest {
         )
         compose.onNodeWithText("Ольга").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.profile_household, "house-1")).assertIsDisplayed()
-        compose.onNodeWithText("http://10.0.2.2:8080").assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.profile_server_value, "http://10.0.2.2:8080")).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.profile_demo_mode)).assertIsDisplayed()
     }
 
     @Test
-    fun профиль_прямо_говорит_об_отсутствии_уведомлений() {
+    fun профиль_объясняет_условия_доставки_уведомлений() {
         profile(ProfileUiState(userName = "Ольга"))
         compose.onNodeWithText(text(R.string.profile_no_push)).assertIsDisplayed()
     }

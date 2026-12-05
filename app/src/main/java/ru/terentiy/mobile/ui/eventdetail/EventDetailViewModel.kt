@@ -93,6 +93,7 @@ class EventDetailViewModel @Inject constructor(
     }
 
     private suspend fun loadFrame(event: FallEvent) {
+        if (event.frameMediaId.isBlank()) return
         _state.update { it.copy(frameLoading = true, frameErrorRes = null) }
         try {
             val payload = events.media(event.frameMediaId)

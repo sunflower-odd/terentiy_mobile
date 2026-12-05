@@ -28,6 +28,7 @@ import ru.terentiy.mobile.domain.ZoneRule
 import ru.terentiy.mobile.domain.ZoneObservation
 import ru.terentiy.mobile.domain.ZonePoint
 import ru.terentiy.mobile.domain.ZoneState
+import ru.terentiy.mobile.domain.EventKind
 import ru.terentiy.mobile.domain.EventStatus
 import ru.terentiy.mobile.domain.FallAnalysis
 import ru.terentiy.mobile.domain.FallEvent
@@ -92,6 +93,18 @@ fun CurrentFrameDto.toDomain(): CurrentFrame = CurrentFrame(
 )
 
 /** Вершина не из двух чисел пропускается: лучше контур без точки, чем падение списка. */
+fun MobileEventDto.toHistoryEvent(): FallEvent? {
+    val kind = when (type) {
+        "fall" -> EventKind.FALL
+        "zone" -> if (trigger == "exit") EventKind.ZONE_EXIT
+            else EventKind.ZONE_ENTER
+        "detection_lost" -> EventKind.DETECTION_LOST
+        else -> return null
+    }
+    return FallEvent(eventId, agentId, frameId.orEmpty(), frameMediaId.orEmpty(), "",
+        triggeredAt.toInstantOrNull(), null, EventStatus.CONFIRMED, null, kind, zoneName)
+}
+
 fun ZoneDto.toDomain(): Zone = Zone(
     id = zoneId,
     agentId = agentId,
@@ -104,25 +117,28 @@ fun ZoneDto.toDomain(): Zone = Zone(
     version = version,
     revision = revision,
     enabled = enabled,
+    enabledAt = enabledAt.toInstantOrNull(),
     rules = rules?.map { it.toDomain() } ?: listOf(ZoneRule()),
 )
 
 /** Нечитаемое время — как будто промежутка нет: правило действует всегда. */
 fun ZoneRuleDto.toDomain(): ZoneRule = ZoneRule(
     id = ruleId,
+    holdSeconds = holdSeconds,
     trigger = ZoneTrigger.parse(trigger),
     schedule = schedule?.let { wire ->
         val from = wire.from.toLocalTimeOrNull() ?: return@let null
         val to = wire.to.toLocalTimeOrNull() ?: return@let null
-        ZoneSchedule(from, to).takeUnless { it.empty }
+        ZoneSchedule(from, to, wire.timeZone).takeUnless { it.empty }
     },
 )
 
 /** [timeZone] — пояс телефона: в нём пользователь задал время. */
 fun ZoneRule.toWire(timeZone: String = ZoneId.systemDefault().id): ZoneRuleDto = ZoneRuleDto(
     ruleId = id,
+    holdSeconds = holdSeconds,
     trigger = trigger.wire,
-    schedule = schedule?.let { ZoneScheduleDto(it.from.format(HOURS_MINUTES), it.to.format(HOURS_MINUTES), timeZone) },
+    schedule = schedule?.let { ZoneScheduleDto(it.from.format(HOURS_MINUTES), it.to.format(HOURS_MINUTES), it.timeZone ?: timeZone) },
 )
 
 private val HOURS_MINUTES: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -142,6 +158,9 @@ fun ZoneBindingSessionDto.toDomain(): ZoneBindingSession = ZoneBindingSession(
     state = ZoneBindingState.parse(state),
     startedAt = startedAt.toInstantOrNull(),
     expiresAt = expiresAt.toInstantOrNull(),
+    accepted = progress?.accepted ?: 0,
+    required = progress?.required,
+    recommendedStandSeconds = recommendedStandSeconds,
     observation = progress?.lastObservation?.let { observation ->
         val point = observation.point ?: return@let null
         if (observation.mediaId.isBlank()) return@let null
@@ -155,14 +174,13 @@ fun ZoneBindingSessionDto.toDomain(): ZoneBindingSession = ZoneBindingSession(
 )
 
 fun ZoneDraft.toRequest(timeZone: String = ZoneId.systemDefault().id): ZoneRequestDto =
-    ZoneRequestDto(name.trim(), polygon.toWire(), referenceFrameId, enabled, rules.map { it.toWire(timeZone) })
+    ZoneRequestDto(name.trim(), polygon.toWire(), referenceFrameId, rules.map { it.toWire(timeZone) })
 
 fun ZonePatch.toRequest(revision: Int, timeZone: String = ZoneId.systemDefault().id): ZonePatchRequestDto = ZonePatchRequestDto(
     revision = revision,
     name = name?.trim(),
     polygon = redraw?.polygon?.toWire(),
     referenceFrameId = redraw?.referenceFrameId,
-    enabled = enabled,
     rules = rules?.map { it.toWire(timeZone) },
 )
 

@@ -96,7 +96,12 @@
     <string name="profile_media_cache">Загруженное видео</string>
     <string name="profile_media_cache_size">Занято на устройстве: %1$d МБ</string>
     <string name="profile_media_cache_clear">Очистить</string>
-    <string name="profile_no_push">Терентий сообщает о событиях, только когда приложение открыто: уведомлений на телефон сервер пока не присылает.</string>
+    <string name="monitoring_channel">Наблюдение</string>
+    <string name="notification_zone_enter">Человек в зоне</string>
+    <string name="notification_zone_exit">Зона освободилась</string>
+    <string name="notification_detection_lost">Камера перестала видеть человека</string>
+    <string name="notification_camera_event">Событие камеры</string>
+    <string name="profile_no_push">Пока приложение открыто, Терентий получает события с сервера. Разрешите уведомления в настройках Android, чтобы видеть тревоги.</string>
     <string name="profile_logout">Выйти из аккаунта</string>
     <string name="profile_logout_confirm">Выйти из аккаунта? Для возврата понадобится PIN.</string>
 
@@ -153,15 +158,24 @@
     <string name="error_zone_conflict">Зону уже изменили на другом устройстве. Откройте её заново.</string>
     <string name="error_zone_busy">Зону сейчас проверяют — изменить её пока нельзя.</string>
     <string name="error_zone_limit">Можно добавить не больше 10 зон.</string>
-    <string name="error_zone_frame_outdated">Вид с камеры устарел. Обновите вид и сохраните зону ещё раз.</string>
+    <string name="error_zone_frame_outdated">Кадр устарел. Обновите вид и проверьте контур перед сохранением.</string>
+    <string name="zone_review_updated_frame">Кадр обновился. Проверьте, что контур на нужном месте, затем нажмите «Сохранить».</string>
     <string name="error_zones_unsupported">Сервер пока не умеет хранить зоны.</string>
     <string name="zone_cancel">Отмена</string>
     <string name="zone_check">Проверить</string>
+    <string name="zone_monitoring_resume_failed">Наблюдение выключено. Нажмите «Сохранить» ещё раз, чтобы применить правила и включить его.</string>
     <string name="zone_check_title">Проверка зоны «%1$s»</string>
-    <string name="zone_check_hint">Встаньте в отмеченное на кадре место и постойте в нём, пока идёт проверка.</string>
-    <string name="zone_check_step_inside">Камера видит вас рядом с зоной. Сделайте шаг в отмеченное место.</string>
+    <string name="zone_check_progress">Подтверждено кадров: %1$d из %2$d</string>
+    <string name="zone_check_hint">Встаньте обеими ногами в отмеченную зону.</string>
+    <string name="zone_check_step_inside">Камера видит вас рядом с зоной. Встаньте обеими ногами внутрь.</string>
+    <plurals name="zone_check_stand_duration">
+        <item quantity="one">Стойте на месте примерно %d секунду.</item>
+        <item quantity="few">Стойте на месте примерно %d секунды.</item>
+        <item quantity="many">Стойте на месте примерно %d секунд.</item>
+        <item quantity="other">Стойте на месте примерно %d секунды.</item>
+    </plurals>
     <string name="zone_check_starting">Запускаем проверку…</string>
-    <string name="zone_check_waiting_frame">Получаем вид с камеры</string>
+    <string name="zone_check_waiting_frame">Ждём распознавания первого кадра</string>
     <string name="zone_check_waiting_person">Встаньте в отмеченное место</string>
     <string name="zone_check_collecting">Проверяем положение…</string>
     <string name="zone_check_bound">Зона проверена</string>

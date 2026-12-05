@@ -13,6 +13,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import ru.terentiy.mobile.domain.EventHistoryKey
 import ru.terentiy.mobile.domain.FallEvent
 
 /**
@@ -52,17 +53,17 @@ data class SeenState(
  */
 interface SeenEventsStore {
 
-    val state: Flow<SeenState>
+    fun state(key: EventHistoryKey): Flow<SeenState>
 
-    suspend fun markSeen(id: String)
+    suspend fun markSeen(key: EventHistoryKey, id: String)
 
     /** Ставит знак, только если его ещё нет. Повторные вызовы безвредны. */
-    suspend fun initialiseWatermark(latest: Instant?)
+    suspend fun initialiseWatermark(key: EventHistoryKey, latest: Instant?)
 
     /** Убирает отметки событий, которых больше нет в выдаче. */
-    suspend fun prune(knownIds: Set<String>)
+    suspend fun prune(key: EventHistoryKey, knownIds: Set<String>)
 
-    suspend fun clear()
+    suspend fun clear(key: EventHistoryKey)
 }
 
 private val Context.seenDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -76,48 +77,49 @@ class DataStoreSeenEventsStore @Inject constructor(
 
     private val store get() = context.seenDataStore
 
-    override val state: Flow<SeenState> = store.data.map { preferences ->
+    override fun state(key: EventHistoryKey): Flow<SeenState> = store.data.map { preferences ->
         SeenState(
-            ids = preferences[KEY_IDS].orEmpty(),
-            watermark = preferences[KEY_WATERMARK]?.let {
+            ids = preferences[idsKey(key)].orEmpty(),
+            watermark = preferences[watermarkKey(key)]?.let {
                 runCatching { Instant.parse(it) }.getOrNull()
             },
         )
     }
 
-    override suspend fun markSeen(id: String) {
+    override suspend fun markSeen(key: EventHistoryKey, id: String) {
         store.edit { preferences ->
-            preferences[KEY_IDS] = preferences[KEY_IDS].orEmpty() + id
+            preferences[idsKey(key)] = preferences[idsKey(key)].orEmpty() + id
         }
     }
 
-    override suspend fun initialiseWatermark(latest: Instant?) {
+    override suspend fun initialiseWatermark(key: EventHistoryKey, latest: Instant?) {
         if (latest == null) return
         store.edit { preferences ->
-            if (preferences[KEY_WATERMARK] == null && preferences[KEY_IDS].isNullOrEmpty()) {
-                preferences[KEY_WATERMARK] = latest.toString()
+            if (preferences[watermarkKey(key)] == null && preferences[idsKey(key)].isNullOrEmpty()) {
+                preferences[watermarkKey(key)] = latest.toString()
             }
         }
     }
 
-    override suspend fun prune(knownIds: Set<String>) {
+    override suspend fun prune(key: EventHistoryKey, knownIds: Set<String>) {
         store.edit { preferences ->
-            val kept = preferences[KEY_IDS].orEmpty().intersect(knownIds)
+            val kept = preferences[idsKey(key)].orEmpty().intersect(knownIds)
             // Страховка на случай, если выдача внезапно станет огромной.
-            preferences[KEY_IDS] = if (kept.size > MAX_IDS) kept.take(MAX_IDS).toSet() else kept
+            preferences[idsKey(key)] = if (kept.size > MAX_IDS) kept.take(MAX_IDS).toSet() else kept
         }
     }
 
-    override suspend fun clear() {
+    override suspend fun clear(key: EventHistoryKey) {
         store.edit { preferences ->
-            preferences.remove(KEY_IDS)
-            preferences.remove(KEY_WATERMARK)
+            preferences.remove(idsKey(key))
+            preferences.remove(watermarkKey(key))
         }
     }
+
+    private fun idsKey(key: EventHistoryKey) = stringSetPreferencesKey("seen_ids:${key.storageKey}")
+    private fun watermarkKey(key: EventHistoryKey) = stringPreferencesKey("seen_watermark:${key.storageKey}")
 
     private companion object {
-        val KEY_IDS = stringSetPreferencesKey("seen_event_ids")
-        val KEY_WATERMARK = stringPreferencesKey("seen_watermark")
         const val MAX_IDS = 500
     }
 }

@@ -320,7 +320,7 @@ private fun FrameView(state: ZonesUiState, actions: ZonesActions, fit: Modifier?
     val points by rememberUpdatedState(state.edited?.points.orEmpty())
     val radius = with(LocalDensity.current) { 24.dp.toPx() }
 
-    val drawing = if (!state.editing) Modifier else Modifier
+    val drawing = if (!state.editing || state.frameLoading || state.saving) Modifier else Modifier
         .pointerInput(Unit) {
             detectTapGestures { tap -> actions.addPoint(ZonePoint(tap.x / size.width, tap.y / size.height)) }
         }
@@ -444,7 +444,7 @@ private fun ZoneRow(zone: Zone, switching: Boolean, actions: ZonesActions) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().clickable { actions.edit(zone.id) },
+        modifier = Modifier.fillMaxWidth().clickable(enabled = !switching) { actions.edit(zone.id) },
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -476,7 +476,7 @@ private fun ZoneRow(zone: Zone, switching: Boolean, actions: ZonesActions) {
                 modifier = Modifier.padding(top = 4.dp),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { actions.openAlert(zone.id) }, contentPadding = CompactButtonPadding) {
+                TextButton(onClick = { actions.openAlert(zone.id) }, enabled = !switching, contentPadding = CompactButtonPadding) {
                     ButtonText(stringResource(R.string.zone_alert))
                 }
                 // Проверить можно только непроверенную зону: проверенную сервер повторно
@@ -579,7 +579,7 @@ private fun EditActions(state: ZonesUiState, actions: ZonesActions) {
             text = stringResource(R.string.zone_save),
             onClick = actions.save,
             loading = state.saving,
-            enabled = !state.saving,
+            enabled = !state.saving && !state.frameLoading,
             modifier = Modifier.weight(1f),
         )
     }

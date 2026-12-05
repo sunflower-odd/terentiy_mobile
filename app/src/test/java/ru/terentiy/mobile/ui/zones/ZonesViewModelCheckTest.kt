@@ -26,6 +26,7 @@ import ru.terentiy.mobile.domain.CurrentFrame
 import ru.terentiy.mobile.domain.FallEvent
 import ru.terentiy.mobile.domain.MediaPayload
 import ru.terentiy.mobile.domain.Zone
+import ru.terentiy.mobile.domain.ZoneRule
 import ru.terentiy.mobile.domain.ZonePatch
 import ru.terentiy.mobile.domain.ZoneBindingFailure
 import ru.terentiy.mobile.domain.ZoneBindingSession
@@ -65,7 +66,7 @@ class ZonesViewModelCheckTest {
         failure: ZoneBindingFailure? = null,
         id: String = "s1",
         lifetimeSeconds: Long = 60,
-    ) = ZoneBindingSession(id, "z1", 3, state, started, started.plusSeconds(lifetimeSeconds), observation, failure)
+    ) = ZoneBindingSession(id, "z1", 3, state, started, started.plusSeconds(lifetimeSeconds), observation, failure, recommendedStandSeconds = 3)
 
     private class FakeZones(var list: List<Zone>) : ZonesRepository {
         val starts = ArrayDeque<suspend () -> ZoneBindingSession>()
@@ -77,6 +78,8 @@ class ZonesViewModelCheckTest {
         override suspend fun currentFrame(agentId: String, cameraId: String) = CurrentFrame("frame-1", "media-ref", null, 640, 480)
         override suspend fun zones(agentId: String, cameraId: String) = list
         override suspend fun create(agentId: String, cameraId: String, draft: ZoneDraft) = error("not used")
+        override suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone = error("unused")
+
         override suspend fun patch(agentId: String, cameraId: String, zoneId: String, revision: Int, patch: ZonePatch) = error("not used")
         override suspend fun delete(agentId: String, cameraId: String, zoneId: String) = Unit
 
