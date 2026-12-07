@@ -18,11 +18,14 @@ import org.junit.Before
 import org.junit.Test
 import ru.terentiy.mobile.R
 import ru.terentiy.mobile.core.error.AppError
+import ru.terentiy.mobile.data.local.ZoneMonitoringRecovery
+import ru.terentiy.mobile.data.local.ZoneRuleRecoveryStore
 import ru.terentiy.mobile.data.repository.AgentsRepository
 import ru.terentiy.mobile.data.repository.EventsRepository
 import ru.terentiy.mobile.data.repository.ZonesRepository
 import ru.terentiy.mobile.domain.Agent
 import ru.terentiy.mobile.domain.CurrentFrame
+import ru.terentiy.mobile.domain.EventHistoryKey
 import ru.terentiy.mobile.domain.FallEvent
 import ru.terentiy.mobile.domain.MediaPayload
 import ru.terentiy.mobile.domain.Zone
@@ -63,7 +66,8 @@ class ZonesViewModelAlertTest {
         val created = mutableListOf<ZoneDraft>()
         var frameRequests = 0
         var failWith: AppError? = null
-        var failOnEnable = false
+        var failNewRules = false
+        var loseDisableResponse = false
         var expireNextPatch = false
 
         override suspend fun currentFrame(agentId: String, cameraId: String): CurrentFrame {
@@ -81,8 +85,12 @@ class ZonesViewModelAlertTest {
         override suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone {
             failWith?.let { throw it }
             switches += zone.revision to enabled
-            if (enabled && failOnEnable) throw AppError.Network
-            return zone.copy(enabled = enabled, rules = rules, revision = zone.revision + 1).also { list = listOf(it) }
+            if (zone.revision != list.single().revision) throw AppError.ZoneConflict
+            if (enabled && failNewRules && rules != zone.rules) throw AppError.Network
+            val saved = zone.copy(enabled = enabled, rules = rules, revision = zone.revision + 1)
+            list = listOf(saved)
+            if (!enabled && loseDisableResponse) throw AppError.Network
+            return saved
         }
 
         override suspend fun patch(agentId: String, cameraId: String, zoneId: String, revision: Int, patch: ZonePatch): Zone {
@@ -119,7 +127,9 @@ class ZonesViewModelAlertTest {
 
     private val zones = FakeZones(listOf(zone))
 
-    private fun viewModel() = ZonesViewModel(agents, zones, events)
+    private val recovery = FakeZoneRuleRecoveryStore()
+
+    private fun viewModel() = ZonesViewModel(agents, zones, events, recovery)
 
     @Test
     fun `выключение использует ревизию зоны`() = runTest(dispatcher) {
@@ -204,27 +214,69 @@ class ZonesViewModelAlertTest {
     }
 
     @Test
-    fun `если повторное включение не удалось, зона отображается выключенной`() = runTest(dispatcher) {
+    fun `если новые правила не применились, наблюдение возвращается с прежними`() = runTest(dispatcher) {
         val vm = viewModel()
         advanceUntilIdle()
-        zones.failOnEnable = true
+        zones.failNewRules = true
         vm.openAlert("z1")
         vm.setAlertTrigger(ZoneTrigger.EXIT)
-        vm.saveAlert()
-        advanceUntilIdle()
-        assertEquals(listOf(5 to false, 6 to true), zones.switches)
-        assertFalse(vm.state.value.zones.single().enabled)
-        assertEquals(R.string.zone_monitoring_resume_failed, vm.state.value.alertEditor?.errorRes)
-
-        zones.failOnEnable = false
         vm.saveAlert()
         advanceUntilIdle()
 
         assertEquals(listOf(5 to false, 6 to true, 6 to true), zones.switches)
         assertTrue(vm.state.value.zones.single().enabled)
-        assertEquals(ZoneTrigger.EXIT, vm.state.value.zones.single().rule.trigger)
-        assertNull(vm.state.value.alertEditor)
-        assertTrue(zones.patches.isEmpty())
+        assertEquals(zone.rules, zones.list.single().rules)
+        assertNotNull(vm.state.value.alertEditor?.errorRes)
+        assertNull(recovery.read(EventHistoryKey.Demo, zone))
+    }
+
+    @Test
+    fun `после перезапуска подтверждённая пауза восстанавливается с прежними правилами`() = runTest(dispatcher) {
+        zones.list = listOf(zone.copy(enabled = false, revision = 6))
+        recovery.save(EventHistoryKey.Demo, zone, ZoneMonitoringRecovery(3, 6, disableConfirmed = true))
+
+        val restarted = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(6 to true), zones.switches)
+        assertTrue(restarted.state.value.zones.single().enabled)
+        assertEquals(zone.rules, zones.list.single().rules)
+        assertNull(recovery.read(EventHistoryKey.Demo, zone))
+    }
+
+    @Test
+    fun `после потерянного ответа на выключение восстановление требует переключателя`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        zones.loseDisableResponse = true
+        vm.openAlert("z1")
+        vm.setAlertTrigger(ZoneTrigger.EXIT)
+        vm.saveAlert()
+        advanceUntilIdle()
+
+        val restarted = viewModel()
+        advanceUntilIdle()
+        assertEquals(listOf(5 to false), zones.switches)
+        assertEquals(setOf("z1"), restarted.state.value.interruptedZoneIds)
+
+        restarted.setZoneEnabled("z1", true)
+        advanceUntilIdle()
+        assertEquals(listOf(5 to false, 6 to true), zones.switches)
+        assertEquals(zone.rules, zones.list.single().rules)
+        assertTrue(restarted.state.value.interruptedZoneIds.isEmpty())
+    }
+
+    @Test
+    fun `новая серверная ревизия не восстанавливается автоматически`() = runTest(dispatcher) {
+        zones.list = listOf(zone.copy(enabled = false, revision = 7))
+        recovery.save(EventHistoryKey.Demo, zone, ZoneMonitoringRecovery(3, 6, disableConfirmed = true))
+
+        val restarted = viewModel()
+        advanceUntilIdle()
+
+        assertTrue(zones.switches.isEmpty())
+        assertFalse(restarted.state.value.zones.single().enabled)
+        assertTrue(restarted.state.value.interruptedZoneIds.isEmpty())
     }
 
     @Test
@@ -307,5 +359,20 @@ class ZonesViewModelAlertTest {
 
         assertTrue(zones.patches.isEmpty())
         assertNull(vm.state.value.edited)
+    }
+}
+
+internal class FakeZoneRuleRecoveryStore : ZoneRuleRecoveryStore {
+    private val pending = mutableMapOf<Pair<EventHistoryKey, String>, ZoneMonitoringRecovery>()
+
+    override suspend fun read(scope: EventHistoryKey, zone: Zone): ZoneMonitoringRecovery? =
+        pending[scope to zone.id]
+
+    override suspend fun save(scope: EventHistoryKey, zone: Zone, pending: ZoneMonitoringRecovery) {
+        this.pending[scope to zone.id] = pending
+    }
+
+    override suspend fun remove(scope: EventHistoryKey, zone: Zone) {
+        pending.remove(scope to zone.id)
     }
 }

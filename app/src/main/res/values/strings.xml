@@ -163,7 +163,7 @@
     <string name="error_zones_unsupported">Сервер пока не умеет хранить зоны.</string>
     <string name="zone_cancel">Отмена</string>
     <string name="zone_check">Проверить</string>
-    <string name="zone_monitoring_resume_failed">Наблюдение выключено. Нажмите «Сохранить» ещё раз, чтобы применить правила и включить его.</string>
+    <string name="zone_monitoring_restore_failed">Наблюдение выключено. Чтобы вернуть прежние правила, включите наблюдение в списке зон.</string>
     <string name="zone_check_title">Проверка зоны «%1$s»</string>
     <string name="zone_check_progress">Подтверждено кадров: %1$d из %2$d</string>
     <string name="zone_check_hint">Встаньте обеими ногами в отмеченную зону.</string>

@@ -115,7 +115,7 @@ class ZonesViewModelCheckTest {
     private val zones = FakeZones(listOf(zone()))
     private val events = FakeEvents()
 
-    private fun viewModel() = ZonesViewModel(agents, zones, events)
+    private fun viewModel() = ZonesViewModel(agents, zones, events, FakeZoneRuleRecoveryStore())
 
     @Test
     fun `успешная проверка доходит до «проверена» и обновляет список`() = runTest(dispatcher) {

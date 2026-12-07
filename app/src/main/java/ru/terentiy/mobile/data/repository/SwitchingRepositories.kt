@@ -58,7 +58,7 @@ class SwitchingAuthRepository @Inject constructor(
     private suspend fun current(): AuthRepository =
         if (settings.currentDataSourceMode() == DataSourceMode.DEMO) demo else network
 
-    override suspend fun restoreServerUrl() = current().restoreServerUrl()
+    override suspend fun restoreServerUrl() = network.restoreServerUrl()
 
     override suspend fun checkServer(url: String) = current().checkServer(url)
 

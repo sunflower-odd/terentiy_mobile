@@ -91,6 +91,16 @@ class AppSettings @Inject constructor(
         }
     }
 
+    internal suspend fun pendingZoneRules(id: String): String? =
+        store.data.first()[stringPreferencesKey("pending_zone_rules:$id")]
+
+    internal suspend fun savePendingZoneRules(id: String, value: String?) {
+        val key = stringPreferencesKey("pending_zone_rules:$id")
+        store.edit { preferences ->
+            if (value == null) preferences.remove(key) else preferences[key] = value
+        }
+    }
+
     private companion object {
         val KEY_USER_NAME = stringPreferencesKey("user_name")
         val KEY_HOUSEHOLD_ID = stringPreferencesKey("household_id")

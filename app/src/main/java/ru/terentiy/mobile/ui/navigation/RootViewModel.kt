@@ -4,15 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
-import ru.terentiy.mobile.data.repository.EventsRepository
-import ru.terentiy.mobile.domain.EventHistoryKey
-import ru.terentiy.mobile.data.repository.MobileEventDelivery
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
 import ru.terentiy.mobile.data.repository.AuthRepository
+import ru.terentiy.mobile.data.repository.EventsRepository
+import ru.terentiy.mobile.data.repository.MobileEventDelivery
+import ru.terentiy.mobile.domain.EventHistoryKey
 import ru.terentiy.mobile.domain.SessionState
 
 /**
@@ -35,19 +37,20 @@ class RootViewModel @Inject constructor(
     private val events: EventsRepository,
 ) : ViewModel() {
 
-    val sessionState: StateFlow<SessionState?> = auth.sessionState
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val restoreServer = viewModelScope.async { auth.restoreServerUrl() }
+
+    val sessionState: StateFlow<SessionState?> = flow {
+        restoreServer.await()
+        emitAll(auth.sessionState)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     suspend fun pollEvents(onNetworkHistory: () -> Unit) {
+        restoreServer.await()
         events.historyKey.collectLatest { key ->
             if (key != null && key != EventHistoryKey.Demo) {
                 onNetworkHistory()
                 delivery.poll(key)
             }
         }
-    }
-
-    init {
-        viewModelScope.launch { auth.restoreServerUrl() }
     }
 }

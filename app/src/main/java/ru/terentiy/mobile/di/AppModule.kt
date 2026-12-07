@@ -18,6 +18,8 @@ import ru.terentiy.mobile.core.network.AuthInterceptor
 import ru.terentiy.mobile.core.network.BaseUrlInterceptor
 import ru.terentiy.mobile.core.network.MediaTimeoutInterceptor
 import ru.terentiy.mobile.data.local.DataStoreSeenEventsStore
+import ru.terentiy.mobile.data.local.DataStoreZoneRuleRecoveryStore
+import ru.terentiy.mobile.data.local.ZoneRuleRecoveryStore
 import ru.terentiy.mobile.data.local.KeystoreSecureStorage
 import ru.terentiy.mobile.data.local.SecureStorage
 import ru.terentiy.mobile.data.local.SeenEventsStore
@@ -97,6 +99,9 @@ object AppModule {
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class BindingsModule {
+
+    @Binds
+    abstract fun zoneRuleRecoveryStore(impl: DataStoreZoneRuleRecoveryStore): ZoneRuleRecoveryStore
 
     @Binds
     @Singleton

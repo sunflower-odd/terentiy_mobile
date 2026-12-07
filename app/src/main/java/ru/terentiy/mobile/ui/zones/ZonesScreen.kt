@@ -422,7 +422,12 @@ private fun ZoneList(state: ZonesUiState, actions: ZonesActions) {
         )
     }
     state.zones.forEach { zone ->
-        ZoneRow(zone = zone, switching = zone.id in state.switchingZoneIds, actions = actions)
+        ZoneRow(
+            zone = zone,
+            switching = zone.id in state.switchingZoneIds,
+            interrupted = zone.id in state.interruptedZoneIds,
+            actions = actions,
+        )
     }
     PrimaryButton(text = stringResource(R.string.zones_add), onClick = actions.startNew, enabled = state.canAdd)
     if (!state.canAdd) {
@@ -439,12 +444,12 @@ private fun ZoneList(state: ZonesUiState, actions: ZonesActions) {
  * переключатель. Касание строки открывает рисование, «Режим тревоги» — настройки.
  */
 @Composable
-private fun ZoneRow(zone: Zone, switching: Boolean, actions: ZonesActions) {
+private fun ZoneRow(zone: Zone, switching: Boolean, interrupted: Boolean, actions: ZonesActions) {
     val switchLabel = stringResource(R.string.zone_enabled)
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().clickable(enabled = !switching) { actions.edit(zone.id) },
+        modifier = Modifier.fillMaxWidth().clickable(enabled = !switching && !interrupted) { actions.edit(zone.id) },
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -470,13 +475,13 @@ private fun ZoneRow(zone: Zone, switching: Boolean, actions: ZonesActions) {
                 )
             }
             Text(
-                text = alertSummary(zone.rule, zone.enabled),
+                text = if (interrupted) stringResource(R.string.zone_monitoring_restore_failed) else alertSummary(zone.rule, zone.enabled),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { actions.openAlert(zone.id) }, enabled = !switching, contentPadding = CompactButtonPadding) {
+                TextButton(onClick = { actions.openAlert(zone.id) }, enabled = !switching && !interrupted, contentPadding = CompactButtonPadding) {
                     ButtonText(stringResource(R.string.zone_alert))
                 }
                 // Проверить можно только непроверенную зону: проверенную сервер повторно
