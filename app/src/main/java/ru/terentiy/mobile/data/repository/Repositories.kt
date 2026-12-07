@@ -84,7 +84,7 @@ interface EventsRepository {
 interface ZonesRepository {
 
     /** Последний кадр камеры. JPEG — через [EventsRepository.media]. */
-    suspend fun currentFrame(agentId: String, cameraId: String): CurrentFrame
+    suspend fun currentFrame(agentId: String, cameraId: String, latest: Boolean = false): CurrentFrame
 
     suspend fun zones(agentId: String, cameraId: String): List<Zone>
 

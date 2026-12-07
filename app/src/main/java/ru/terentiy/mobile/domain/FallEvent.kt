@@ -38,7 +38,7 @@ data class FallEvent(
     val zoneName: String? = null,
 )
 
-enum class EventKind { FALL, ZONE_ENTER, ZONE_EXIT, DETECTION_LOST }
+enum class EventKind { FALL, ZONE_ENTER, ZONE_EXIT, DETECTION_LOST, CAMERA_SHIFTED, CAMERA_VIEW_UNAVAILABLE }
 
 /**
  * Разобранная часть поля `analysis`.

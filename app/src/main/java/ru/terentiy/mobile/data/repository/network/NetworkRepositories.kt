@@ -185,8 +185,8 @@ class NetworkZonesRepository @Inject constructor(
     private val errorMapper: ErrorMapper,
 ) : ZonesRepository {
 
-    override suspend fun currentFrame(agentId: String, cameraId: String): CurrentFrame =
-        unsupportedAs(AppError.CameraUnavailable) { api.currentFrame(agentId, cameraId).toDomain() }
+    override suspend fun currentFrame(agentId: String, cameraId: String, latest: Boolean): CurrentFrame =
+        unsupportedAs(AppError.CameraUnavailable) { api.currentFrame(agentId, cameraId, true.takeIf { latest }).toDomain() }
 
     override suspend fun zones(agentId: String, cameraId: String): List<Zone> =
         unsupportedAs(AppError.ZonesUnsupported) { api.zones(agentId, cameraId).toDomain() }

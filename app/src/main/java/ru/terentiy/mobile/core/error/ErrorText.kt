@@ -22,6 +22,7 @@ fun AppError.messageRes(): Int = when (this) {
     AppError.CameraUnavailable -> R.string.error_camera_unavailable
     AppError.ZoneNotFound -> R.string.error_zone_not_found
     AppError.ZoneConflict -> R.string.error_zone_conflict
+    AppError.CameraViewChanged -> R.string.zone_camera_view_changed
     AppError.ZoneBusy -> R.string.error_zone_busy
     AppError.ZoneLimit -> R.string.error_zone_limit
     AppError.ZoneFrameOutdated -> R.string.error_zone_frame_outdated

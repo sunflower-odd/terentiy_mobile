@@ -112,6 +112,8 @@ class MobileEventInbox @Inject constructor(
             val title = when (event.type) {
                 "zone" -> if (event.trigger == "exit") R.string.notification_zone_exit else R.string.notification_zone_enter
                 "detection_lost" -> R.string.notification_detection_lost
+                "camera_shifted" -> R.string.notification_camera_shifted
+                "camera_view_unavailable" -> R.string.notification_camera_view_unavailable
                 "fall" -> R.string.event_fall
                 else -> R.string.notification_camera_event
             }
@@ -119,7 +121,13 @@ class MobileEventInbox @Inject constructor(
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
             val notification = Notification.Builder(context, channel)
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(context.getString(title))
-                .setContentText(event.zoneName ?: event.cameraId).setContentIntent(intent)
+                .setContentText(
+                    when (event.type) {
+                        "camera_shifted" -> context.getString(R.string.zone_camera_view_changed)
+                        "camera_view_unavailable" -> context.getString(R.string.zone_camera_view_unavailable)
+                        else -> event.zoneName ?: event.cameraId
+                    }
+                ).setContentIntent(intent)
                 .setWhen(event.triggeredAt.toInstantOrNull()?.toEpochMilli() ?: 0L)
                 .setOnlyAlertOnce(true).setAutoCancel(true).build()
             manager.notify("${key.storageKey}:${event.eventId}", 0, notification)

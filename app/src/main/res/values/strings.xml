@@ -159,7 +159,15 @@
     <string name="error_zone_busy">Зону сейчас проверяют — изменить её пока нельзя.</string>
     <string name="error_zone_limit">Можно добавить не больше 10 зон.</string>
     <string name="error_zone_frame_outdated">Кадр устарел. Обновите вид и проверьте контур перед сохранением.</string>
-    <string name="zone_review_updated_frame">Кадр обновился. Проверьте, что контур на нужном месте, затем нажмите «Сохранить».</string>
+    <string name="notification_camera_shifted">Изменился вид с камеры</string>
+    <string name="notification_camera_view_unavailable">Наблюдение за зоной приостановлено</string>
+    <string name="zone_camera_view_unavailable">Пока не удаётся совместить зоны с кадром. Наблюдение возобновится после восстановления привязки.</string>
+    <string name="zone_monitoring_waiting_for_view">Ожидаем восстановления привязки</string>
+    <string name="zone_camera_view_changed">Не удалось совместить вид с камеры с разметкой. Разметьте затронутые зоны заново.</string>
+    <string name="zone_monitoring_paused_camera">Наблюдение приостановлено до новой разметки</string>
+    <string name="zone_redraw">Разметить заново</string>
+    <string name="zone_redraw_on_new_frame">Нарисуйте контур на новом кадре.</string>
+    <string name="zone_keep_drawing_frame">Завершите разметку на этом кадре или начните заново на свежем.</string>
     <string name="error_zones_unsupported">Сервер пока не умеет хранить зоны.</string>
     <string name="zone_cancel">Отмена</string>
     <string name="zone_check">Проверить</string>

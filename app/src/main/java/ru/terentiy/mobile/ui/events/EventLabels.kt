@@ -13,6 +13,8 @@ internal fun FallEvent.title(): String = stringResource(
         EventKind.ZONE_ENTER -> R.string.notification_zone_enter
         EventKind.ZONE_EXIT -> R.string.notification_zone_exit
         EventKind.DETECTION_LOST -> R.string.notification_detection_lost
+        EventKind.CAMERA_SHIFTED -> R.string.notification_camera_shifted
+        EventKind.CAMERA_VIEW_UNAVAILABLE -> R.string.notification_camera_view_unavailable
     },
 )
 

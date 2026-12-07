@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,13 +69,18 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import ru.terentiy.mobile.R
 import ru.terentiy.mobile.core.time.TimeFormat
 import ru.terentiy.mobile.domain.Zone
 import ru.terentiy.mobile.domain.ZonePoint
 import ru.terentiy.mobile.domain.ZoneState
 import ru.terentiy.mobile.domain.ZoneTrigger
+import ru.terentiy.mobile.domain.ZoneViewStatus
 import java.time.LocalTime
 import ru.terentiy.mobile.ui.common.IconArrowBack
 import ru.terentiy.mobile.ui.common.IconExpand
@@ -83,12 +89,24 @@ import ru.terentiy.mobile.ui.common.PrimaryButton
 import ru.terentiy.mobile.ui.common.SecondaryButton
 import ru.terentiy.mobile.ui.eventdetail.decodeFrame
 
+private const val PAUSED_VIEW_REFRESH_MS = 5_000L
+
 @Composable
 fun ZonesScreen(
     onBack: () -> Unit,
     viewModel: ZonesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val hasRecoverablePause = state.zones.any { it.viewStatus == ZoneViewStatus.WAITING || it.viewStatus == ZoneViewStatus.UNAVAILABLE }
+    LaunchedEffect(lifecycle, hasRecoverablePause) {
+        if (hasRecoverablePause) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(PAUSED_VIEW_REFRESH_MS)
+                viewModel.refreshViewStatus()
+            }
+        }
+    }
     ZonesContent(
         state = state,
         onBack = onBack,
@@ -254,6 +272,12 @@ fun ZonesContent(
                 if (check != null) {
                     ZoneCheckView(check = check, actions = actions)
                 } else {
+                    when {
+                        state.zones.any { it.viewStatus == ZoneViewStatus.REDRAW } ->
+                            MessageBanner(text = stringResource(R.string.zone_camera_view_changed))
+                        state.zones.any { it.viewStatus == ZoneViewStatus.UNAVAILABLE } ->
+                            MessageBanner(text = stringResource(R.string.zone_camera_view_unavailable))
+                    }
                     FrameView(state = state, actions = actions)
                     ZoneList(state = state, actions = actions)
                 }
@@ -468,21 +492,31 @@ private fun ZoneRow(zone: Zone, switching: Boolean, interrupted: Boolean, action
                 // Включить можно только проверенную зону: непроверенная ничего не
                 // отслеживает, её переключатель выключен и неактивен.
                 Switch(
-                    checked = zone.active,
+                    checked = zone.enabled && zone.state == ZoneState.BOUND,
                     onCheckedChange = { actions.setZoneEnabled(zone.id, it) },
-                    enabled = !switching && zone.state == ZoneState.BOUND,
+                    enabled = !switching && zone.state == ZoneState.BOUND && (zone.enabled || zone.viewStatus != ZoneViewStatus.REDRAW),
                     modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = switchLabel },
                 )
             }
             Text(
-                text = if (interrupted) stringResource(R.string.zone_monitoring_restore_failed) else alertSummary(zone.rule, zone.enabled),
+                text = when {
+                    zone.viewStatus == ZoneViewStatus.REDRAW -> stringResource(R.string.zone_monitoring_paused_camera)
+                    zone.enabled && zone.viewStatus != ZoneViewStatus.READY -> stringResource(R.string.zone_monitoring_waiting_for_view)
+                    interrupted -> stringResource(R.string.zone_monitoring_restore_failed)
+                    else -> alertSummary(zone.rule, zone.enabled)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { actions.openAlert(zone.id) }, enabled = !switching && !interrupted, contentPadding = CompactButtonPadding) {
+                TextButton(onClick = { actions.openAlert(zone.id) }, enabled = !switching && !interrupted && zone.viewStatus != ZoneViewStatus.REDRAW, contentPadding = CompactButtonPadding) {
                     ButtonText(stringResource(R.string.zone_alert))
+                }
+                if (zone.viewStatus.canRedraw) {
+                    TextButton(onClick = { actions.edit(zone.id) }, contentPadding = CompactButtonPadding) {
+                        ButtonText(stringResource(R.string.zone_redraw))
+                    }
                 }
                 // Проверить можно только непроверенную зону: проверенную сервер повторно
                 // не проверяет, а перерисовка сама сбрасывает её в «не проверена».

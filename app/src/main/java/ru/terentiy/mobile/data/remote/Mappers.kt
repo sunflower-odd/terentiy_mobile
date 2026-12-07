@@ -26,6 +26,9 @@ import ru.terentiy.mobile.domain.ZoneDraft
 import ru.terentiy.mobile.domain.ZonePatch
 import ru.terentiy.mobile.domain.ZoneRule
 import ru.terentiy.mobile.domain.ZoneObservation
+import ru.terentiy.mobile.domain.ZoneProjection
+import ru.terentiy.mobile.domain.ZoneViewSnapshot
+import ru.terentiy.mobile.domain.ZoneViewStatus
 import ru.terentiy.mobile.domain.ZonePoint
 import ru.terentiy.mobile.domain.ZoneState
 import ru.terentiy.mobile.domain.EventKind
@@ -90,6 +93,10 @@ fun CurrentFrameDto.toDomain(): CurrentFrame = CurrentFrame(
     capturedAt = capturedAt.toInstantOrNull(),
     width = width,
     height = height,
+    zoneProjections = zoneProjections?.mapValues { (_, projection) ->
+        ZoneProjection(projection.version, projection.polygon.toZonePoints())
+    },
+    zoneViewStatuses = zoneViewStatuses.mapValues { (_, view) -> ZoneViewSnapshot(view.version, ZoneViewStatus.parse(view.status)) },
 )
 
 /** Вершина не из двух чисел пропускается: лучше контур без точки, чем падение списка. */
@@ -99,6 +106,8 @@ fun MobileEventDto.toHistoryEvent(): FallEvent? {
         "zone" -> if (trigger == "exit") EventKind.ZONE_EXIT
             else EventKind.ZONE_ENTER
         "detection_lost" -> EventKind.DETECTION_LOST
+        "camera_shifted" -> EventKind.CAMERA_SHIFTED
+        "camera_view_unavailable" -> EventKind.CAMERA_VIEW_UNAVAILABLE
         else -> return null
     }
     return FallEvent(eventId, agentId, frameId.orEmpty(), frameMediaId.orEmpty(), "",
@@ -110,7 +119,8 @@ fun ZoneDto.toDomain(): Zone = Zone(
     agentId = agentId,
     cameraId = cameraId,
     name = name,
-    polygon = polygon.mapNotNull { pair -> if (pair.size == 2) ZonePoint(pair[0].toFloat(), pair[1].toFloat()) else null },
+    polygon = polygon.toZonePoints(),
+    viewStatus = ZoneViewStatus.parse(viewStatus),
     referenceFrameId = referenceFrameId,
     referenceMediaId = referenceMediaId,
     state = ZoneState.parse(state),
@@ -168,6 +178,7 @@ fun ZoneBindingSessionDto.toDomain(): ZoneBindingSession = ZoneBindingSession(
             mediaId = observation.mediaId,
             point = ZonePoint(point.x.toFloat().coerceIn(0f, 1f), point.y.toFloat().coerceIn(0f, 1f)),
             inZone = observation.inZone,
+            polygon = observation.polygon?.toZonePoints(),
         )
     },
     failure = failure?.let { ZoneBindingFailure.parse(it.code) },
@@ -185,6 +196,10 @@ fun ZonePatch.toRequest(revision: Int, timeZone: String = ZoneId.systemDefault()
 )
 
 /** Шести знаков после запятой хватает с запасом: это доли пикселя на 4K-кадре. */
+private fun List<List<Double>>.toZonePoints(): List<ZonePoint> = mapNotNull { pair ->
+    if (pair.size == 2 && pair.all { it in 0.0..1.0 }) ZonePoint(pair[0].toFloat(), pair[1].toFloat()) else null
+}
+
 private fun List<ZonePoint>.toWire(): List<List<Double>> = map { listOf(it.x.round6(), it.y.round6()) }
 
 private fun Float.round6(): Double = Math.round(this.toDouble() * 1_000_000.0) / 1_000_000.0

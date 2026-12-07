@@ -75,6 +75,7 @@ class ErrorMapper @Inject constructor(private val json: Json) {
         "binding_session_not_found" -> AppError.ZoneCheckNotFound
         "zone_limit_reached" -> AppError.ZoneLimit
         "invalid_reference_frame" -> AppError.ZoneFrameOutdated
+        "camera_view_changed" -> AppError.CameraViewChanged
         "invalid_zone" -> AppError.Validation(null)
         else -> null
     }

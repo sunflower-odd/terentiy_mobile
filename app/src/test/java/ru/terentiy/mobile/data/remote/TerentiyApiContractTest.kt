@@ -292,6 +292,25 @@ class TerentiyApiContractTest {
     }
 
     @Test
+    fun `переразметка запрашивает последний полученный кадр и читает статус зоны`() = runTest {
+        respond(200, """
+            {
+                "frame_id":"frame-2","media_id":"media-2",
+                "zone_projections":{},
+                "zone_view_statuses":{"z1":{"version":3,"status":"unavailable"}}
+            }
+        """.trimIndent())
+
+        val frame = api.currentFrame("agent-1", "camera-1", latest = true).toDomain()
+
+        assertEquals("/api/v1/agents/agent-1/cameras/camera-1/current-frame?latest=true", server.takeRequest().path)
+        assertEquals("frame-2", frame.frameId)
+        assertEquals(3, frame.zoneViewStatuses.getValue("z1").version)
+        assertEquals(ru.terentiy.mobile.domain.ZoneViewStatus.UNAVAILABLE, frame.zoneViewStatuses.getValue("z1").status)
+        assertTrue(frame.zoneProjections!!.isEmpty())
+    }
+
+    @Test
     fun `камера без кадров отвечает кодом camera_unavailable`() = runTest {
         respond(404, """{"code":"camera_unavailable","message":"No recent frame from this camera"}""")
 
