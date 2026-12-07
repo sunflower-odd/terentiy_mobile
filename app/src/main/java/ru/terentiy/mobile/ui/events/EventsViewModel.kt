@@ -42,7 +42,7 @@ class EventsViewModel @Inject constructor(
         .map { feedState ->
             EventsUiState(
                 rows = feedState.events.map { EventRow(it, feedState.seen.isSeen(it)) },
-                firstLoad = feedState.firstLoad,
+                firstLoad = feedState.firstLoad && feedState.events.isEmpty(),
                 offline = feedState.offline,
                 errorRes = feedState.error?.takeIf { feedState.events.isEmpty() }?.messageRes(),
             )

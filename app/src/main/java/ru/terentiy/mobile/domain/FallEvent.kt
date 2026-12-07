@@ -20,19 +20,7 @@ enum class EventStatus {
     }
 }
 
-/**
- * Событие падения.
- *
- * Один тип вместо прежней пары «превью + карточка»: маршрута `GET /events/{id}`
- * не существует, `GET /events` отдаёт полный объект, и делить модель больше не на что.
- *
- * [clipMediaId] не nullable, и это не оптимизм: `list_fall_events` на сервере
- * фильтрует `clip_media_id IS NOT NULL`, то есть событие становится видимым
- * мобильному клиенту только после того, как агент догрузил клип. Состояния
- * «клип готовится» в контракте нет — вместо него событие просто ещё не пришло.
- * Обратная сторона: от падения до появления в истории проходит около 15 секунд
- * пост-ролла плюс запись и загрузка.
- */
+/** Запись истории наблюдения. Видеоклип доступен после загрузки записи падения. */
 data class FallEvent(
     val id: String,
     val agentId: String,
@@ -46,7 +34,11 @@ data class FallEvent(
     val status: EventStatus,
     /** `null`, если форма `analysis` не разобралась — см. [FallAnalysis]. */
     val analysis: FallAnalysis?,
+    val kind: EventKind = EventKind.FALL,
+    val zoneName: String? = null,
 )
+
+enum class EventKind { FALL, ZONE_ENTER, ZONE_EXIT, DETECTION_LOST }
 
 /**
  * Разобранная часть поля `analysis`.

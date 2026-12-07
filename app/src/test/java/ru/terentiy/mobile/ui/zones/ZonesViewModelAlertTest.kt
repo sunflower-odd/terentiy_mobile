@@ -18,11 +18,14 @@ import org.junit.Before
 import org.junit.Test
 import ru.terentiy.mobile.R
 import ru.terentiy.mobile.core.error.AppError
+import ru.terentiy.mobile.data.local.ZoneMonitoringRecovery
+import ru.terentiy.mobile.data.local.ZoneRuleRecoveryStore
 import ru.terentiy.mobile.data.repository.AgentsRepository
 import ru.terentiy.mobile.data.repository.EventsRepository
 import ru.terentiy.mobile.data.repository.ZonesRepository
 import ru.terentiy.mobile.domain.Agent
 import ru.terentiy.mobile.domain.CurrentFrame
+import ru.terentiy.mobile.domain.EventHistoryKey
 import ru.terentiy.mobile.domain.FallEvent
 import ru.terentiy.mobile.domain.MediaPayload
 import ru.terentiy.mobile.domain.Zone
@@ -58,10 +61,14 @@ class ZonesViewModelAlertTest {
     )
 
     private class FakeZones(var list: List<Zone>) : ZonesRepository {
+        val switches = mutableListOf<Pair<Int, Boolean>>()
         val patches = mutableListOf<Pair<Int, ZonePatch>>()
         val created = mutableListOf<ZoneDraft>()
         var frameRequests = 0
         var failWith: AppError? = null
+        var failNewRules = false
+        var loseDisableResponse = false
+        var expireNextPatch = false
 
         override suspend fun currentFrame(agentId: String, cameraId: String): CurrentFrame {
             frameRequests++
@@ -75,13 +82,27 @@ class ZonesViewModelAlertTest {
             return list.first()
         }
 
+        override suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone {
+            failWith?.let { throw it }
+            switches += zone.revision to enabled
+            if (zone.revision != list.single().revision) throw AppError.ZoneConflict
+            if (enabled && failNewRules && rules != zone.rules) throw AppError.Network
+            val saved = zone.copy(enabled = enabled, rules = rules, revision = zone.revision + 1)
+            list = listOf(saved)
+            if (!enabled && loseDisableResponse) throw AppError.Network
+            return saved
+        }
+
         override suspend fun patch(agentId: String, cameraId: String, zoneId: String, revision: Int, patch: ZonePatch): Zone {
             failWith?.let { throw it }
             patches += revision to patch
+            if (expireNextPatch) {
+                expireNextPatch = false
+                throw AppError.ZoneFrameOutdated
+            }
             val zone = list.single { it.id == zoneId }
             return zone.copy(
                 name = patch.name ?: zone.name,
-                enabled = patch.enabled ?: zone.enabled,
                 rules = patch.rules ?: zone.rules,
                 revision = zone.revision + 1,
             ).also { updated -> list = list.map { if (it.id == zoneId) updated else it } }
@@ -106,10 +127,12 @@ class ZonesViewModelAlertTest {
 
     private val zones = FakeZones(listOf(zone))
 
-    private fun viewModel() = ZonesViewModel(agents, zones, events)
+    private val recovery = FakeZoneRuleRecoveryStore()
+
+    private fun viewModel() = ZonesViewModel(agents, zones, events, recovery)
 
     @Test
-    fun `переключатель отправляет только enabled с номером правки`() = runTest(dispatcher) {
+    fun `выключение использует ревизию зоны`() = runTest(dispatcher) {
         val vm = viewModel()
         advanceUntilIdle()
 
@@ -118,7 +141,7 @@ class ZonesViewModelAlertTest {
         assertTrue(vm.state.value.switchingZoneIds.contains("z1"))
         advanceUntilIdle()
 
-        assertEquals(listOf(5 to ZonePatch(enabled = false)), zones.patches)
+        assertEquals(listOf(5 to false), zones.switches)
         assertTrue(vm.state.value.switchingZoneIds.isEmpty())
         assertEquals(6, vm.state.value.zones.single().revision)
     }
@@ -165,7 +188,7 @@ class ZonesViewModelAlertTest {
         advanceUntilIdle()
 
         val expected = listOf(ZoneRule("r1", ZoneTrigger.EXIT, night), ZoneRule(id = "r2", trigger = ZoneTrigger.EXIT))
-        assertEquals(listOf(5 to ZonePatch(rules = expected)), zones.patches)
+        assertEquals(listOf(5 to false, 6 to true), zones.switches)
         assertNull(vm.state.value.alertEditor)
         assertEquals(expected, vm.state.value.zones.single().rules)
     }
@@ -187,7 +210,73 @@ class ZonesViewModelAlertTest {
         vm.setAlertScheduled(false)
         vm.saveAlert()
         advanceUntilIdle()
-        assertNull(zones.patches.single().second.rules!!.single().schedule)
+        assertNull(zones.list.single().rule.schedule)
+    }
+
+    @Test
+    fun `если новые правила не применились, наблюдение возвращается с прежними`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        zones.failNewRules = true
+        vm.openAlert("z1")
+        vm.setAlertTrigger(ZoneTrigger.EXIT)
+        vm.saveAlert()
+        advanceUntilIdle()
+
+        assertEquals(listOf(5 to false, 6 to true, 6 to true), zones.switches)
+        assertTrue(vm.state.value.zones.single().enabled)
+        assertEquals(zone.rules, zones.list.single().rules)
+        assertNotNull(vm.state.value.alertEditor?.errorRes)
+        assertNull(recovery.read(EventHistoryKey.Demo, zone))
+    }
+
+    @Test
+    fun `после перезапуска подтверждённая пауза восстанавливается с прежними правилами`() = runTest(dispatcher) {
+        zones.list = listOf(zone.copy(enabled = false, revision = 6))
+        recovery.save(EventHistoryKey.Demo, zone, ZoneMonitoringRecovery(3, 6, disableConfirmed = true))
+
+        val restarted = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(6 to true), zones.switches)
+        assertTrue(restarted.state.value.zones.single().enabled)
+        assertEquals(zone.rules, zones.list.single().rules)
+        assertNull(recovery.read(EventHistoryKey.Demo, zone))
+    }
+
+    @Test
+    fun `после потерянного ответа на выключение восстановление требует переключателя`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        zones.loseDisableResponse = true
+        vm.openAlert("z1")
+        vm.setAlertTrigger(ZoneTrigger.EXIT)
+        vm.saveAlert()
+        advanceUntilIdle()
+
+        val restarted = viewModel()
+        advanceUntilIdle()
+        assertEquals(listOf(5 to false), zones.switches)
+        assertEquals(setOf("z1"), restarted.state.value.interruptedZoneIds)
+
+        restarted.setZoneEnabled("z1", true)
+        advanceUntilIdle()
+        assertEquals(listOf(5 to false, 6 to true), zones.switches)
+        assertEquals(zone.rules, zones.list.single().rules)
+        assertTrue(restarted.state.value.interruptedZoneIds.isEmpty())
+    }
+
+    @Test
+    fun `новая серверная ревизия не восстанавливается автоматически`() = runTest(dispatcher) {
+        zones.list = listOf(zone.copy(enabled = false, revision = 7))
+        recovery.save(EventHistoryKey.Demo, zone, ZoneMonitoringRecovery(3, 6, disableConfirmed = true))
+
+        val restarted = viewModel()
+        advanceUntilIdle()
+
+        assertTrue(zones.switches.isEmpty())
+        assertFalse(restarted.state.value.zones.single().enabled)
+        assertTrue(restarted.state.value.interruptedZoneIds.isEmpty())
     }
 
     @Test
@@ -208,6 +297,7 @@ class ZonesViewModelAlertTest {
         vm.save()
         advanceUntilIdle()
 
+        assertEquals(1, zones.frameRequests)
         val draft = zones.created.single()
         assertEquals(listOf(ZoneRule(trigger = ZoneTrigger.EXIT, schedule = ZoneSchedule.DEFAULT_NIGHT)), draft.rules)
         assertEquals("frame-2", draft.referenceFrameId)
@@ -230,18 +320,29 @@ class ZonesViewModelAlertTest {
     }
 
     @Test
-    fun `новый контур уходит со свежим кадром`() = runTest(dispatcher) {
+    fun `просроченный кадр заменяется только перед повторным подтверждением`() = runTest(dispatcher) {
         val vm = viewModel()
         advanceUntilIdle()
 
         vm.edit("z1")
         advanceUntilIdle()
         vm.movePoint(0, ZonePoint(0.1f, 0.4f))
+        zones.expireNextPatch = true
         vm.save()
         advanceUntilIdle()
 
-        val patch = zones.patches.single().second
+        assertEquals("frame-1", zones.patches.single().second.redraw?.referenceFrameId)
+        assertEquals(1, zones.frameRequests)
+        assertEquals("frame-2", vm.state.value.frameId)
+        assertEquals(R.string.zone_review_updated_frame, vm.state.value.errorRes)
+        assertNotNull(vm.state.value.edited)
+
+        vm.save()
+        advanceUntilIdle()
+        val patch = zones.patches.last().second
+        assertEquals(2, zones.patches.size)
         assertEquals("frame-2", patch.redraw?.referenceFrameId)
+        assertEquals(1, zones.frameRequests)
         assertNull(patch.name)
         assertNull(patch.rules)
     }
@@ -258,5 +359,20 @@ class ZonesViewModelAlertTest {
 
         assertTrue(zones.patches.isEmpty())
         assertNull(vm.state.value.edited)
+    }
+}
+
+internal class FakeZoneRuleRecoveryStore : ZoneRuleRecoveryStore {
+    private val pending = mutableMapOf<Pair<EventHistoryKey, String>, ZoneMonitoringRecovery>()
+
+    override suspend fun read(scope: EventHistoryKey, zone: Zone): ZoneMonitoringRecovery? =
+        pending[scope to zone.id]
+
+    override suspend fun save(scope: EventHistoryKey, zone: Zone, pending: ZoneMonitoringRecovery) {
+        this.pending[scope to zone.id] = pending
+    }
+
+    override suspend fun remove(scope: EventHistoryKey, zone: Zone) {
+        pending.remove(scope to zone.id)
     }
 }

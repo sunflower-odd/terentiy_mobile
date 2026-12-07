@@ -2,6 +2,12 @@ package ru.terentiy.mobile.data.repository
 
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeout
+import ru.terentiy.mobile.domain.EventHistoryKey
+import ru.terentiy.mobile.domain.EventKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -38,6 +44,11 @@ class EventFeedTest {
     )
 
     private class FakeEvents : EventsRepository {
+        override val historyKey = MutableStateFlow<EventHistoryKey?>(EventHistoryKey.Demo)
+        val saved = MutableStateFlow<List<FallEvent>>(emptyList())
+        override fun localEvents(key: EventHistoryKey): Flow<List<FallEvent>> =
+            if (key == EventHistoryKey.Demo) saved else if (key.server == "https://home/") saved else MutableStateFlow(emptyList())
+
         var calls = 0
         var result: List<FallEvent> = emptyList()
         var error: AppError? = null
@@ -58,25 +69,25 @@ class EventFeedTest {
         val watermarkCalls = mutableListOf<Instant?>()
         var pruned: Set<String>? = null
 
-        override val state: Flow<SeenState> = flow
+        override fun state(key: EventHistoryKey): Flow<SeenState> = flow
 
-        override suspend fun markSeen(id: String) {
+        override suspend fun markSeen(key: EventHistoryKey, id: String) {
             flow.value = flow.value.copy(ids = flow.value.ids + id)
         }
 
-        override suspend fun initialiseWatermark(latest: Instant?) {
+        override suspend fun initialiseWatermark(key: EventHistoryKey, latest: Instant?) {
             watermarkCalls += latest
             if (latest != null && flow.value.watermark == null && flow.value.ids.isEmpty()) {
                 flow.value = flow.value.copy(watermark = latest)
             }
         }
 
-        override suspend fun prune(knownIds: Set<String>) {
+        override suspend fun prune(key: EventHistoryKey, knownIds: Set<String>) {
             pruned = knownIds
             flow.value = flow.value.copy(ids = flow.value.ids.intersect(knownIds))
         }
 
-        override suspend fun clear() {
+        override suspend fun clear(key: EventHistoryKey) {
             flow.value = SeenState()
         }
     }
@@ -178,4 +189,42 @@ class EventFeedTest {
         // Показывать нечего, и «нет связи» тут неуместно: связь есть, а токен нет.
         assertEquals(false, state.offline)
     }
+
+    @Test
+    fun `локальная тревога видна при 503, события установки не попадают в другой сервер`() = runTest {
+        val home = EventHistoryKey("https://home/", "house")
+        val test = EventHistoryKey("https://test/", "house")
+        val events = FakeEvents().apply {
+            historyKey.value = home
+            error = AppError.Server(null, 503)
+        }
+        val feed = EventFeed(events, FakeSeen())
+        feed.refresh()
+        val zone = event("zone", noon).copy(kind = EventKind.ZONE_ENTER)
+        events.saved.value = listOf(zone)
+        val updated = awaitFeed(feed) { it.events == listOf(zone) }
+        assertEquals(events.error, updated.error)
+        assertEquals(1, events.calls)
+
+        events.historyKey.value = test
+        awaitFeed(feed) { it.events.isEmpty() }
+        assertNull(feed.cached("zone"))
+    }
+
+    @Test
+    fun `клип дополняет полученное падение без дублирования`() = runTest {
+        val events = FakeEvents()
+        val full = event("fall", noon)
+        val feed = EventFeed(events, FakeSeen())
+        events.saved.value = listOf(full.copy(clipMediaId = ""))
+        awaitFeed(feed) { it.events.size == 1 }
+
+        events.result = listOf(full)
+        feed.refresh()
+
+        assertEquals(listOf(full), feed.state.value.events)
+    }
+
+    private suspend fun awaitFeed(feed: EventFeed, predicate: (EventFeedState) -> Boolean): EventFeedState =
+        withContext(Dispatchers.Default) { withTimeout(5_000) { feed.state.first(predicate) } }
 }

@@ -40,6 +40,12 @@ interface TerentiyApi {
     @GET("api/v1/agents")
     suspend fun agents(): AgentListDto
 
+    @GET("api/v1/mobile/events")
+    suspend fun mobileEvents(@Query("limit") limit: Int = 100): MobileEventListDto
+
+    @POST("api/v1/mobile/events/{eventId}/acknowledgement")
+    suspend fun acknowledgeEvent(@Path("eventId") eventId: String)
+
     /**
      * Вся история домохозяйства, от новых к старым.
      *
@@ -77,7 +83,7 @@ interface TerentiyApi {
     ): ZoneDto
 
     /**
-     * Частичная правка зоны: имя, контур (сбрасывает проверку), переключатель,
+     * Частичная правка зоны: имя, контур (сбрасывает проверку),
      * правила. Требует текущий `revision`. `PUT` (полная перерисовка) приложение
      * не использует.
      */
@@ -87,6 +93,18 @@ interface TerentiyApi {
         @Path("cameraId") cameraId: String,
         @Path("zoneId") zoneId: String,
         @Body body: ZonePatchRequestDto,
+    ): ZoneDto
+
+    @POST("api/v1/agents/{agentId}/cameras/{cameraId}/zones/{zoneId}/monitoring/enable")
+    suspend fun enableMonitoring(
+        @Path("agentId") agentId: String, @Path("cameraId") cameraId: String, @Path("zoneId") zoneId: String,
+        @Body body: EnableMonitoringDto,
+    ): ZoneDto
+
+    @POST("api/v1/agents/{agentId}/cameras/{cameraId}/zones/{zoneId}/monitoring/disable")
+    suspend fun disableMonitoring(
+        @Path("agentId") agentId: String, @Path("cameraId") cameraId: String, @Path("zoneId") zoneId: String,
+        @Body body: DisableMonitoringDto,
     ): ZoneDto
 
     /** `204` без тела: `Response<Unit>`, иначе конвертер попытается разобрать пустоту. */

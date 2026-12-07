@@ -51,7 +51,7 @@ class ZoneCheckContentTest {
         state: ZoneBindingState?,
         observation: ZoneObservation? = null,
         failure: ZoneBindingFailure? = null,
-    ) = ZoneCheck(zoneId = "z1", zoneName = "Дверь z1", polygon = square, sessionId = "s1", state = state, observation = observation, failure = failure)
+    ) = ZoneCheck(zoneId = "z1", zoneName = "Дверь z1", polygon = square, sessionId = "s1", state = state, observation = observation, failure = failure, recommendedStandSeconds = 3)
 
     private fun show(state: ZonesUiState, actions: ZonesActions = ZonesActions()) {
         compose.setContent {
@@ -89,6 +89,8 @@ class ZoneCheckContentTest {
         compose.onNodeWithText(text(R.string.zone_check_title, "Дверь z1")).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.zone_check_collecting)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.zone_check_step_inside)).assertIsDisplayed()
+        compose.onNodeWithText(context.resources.getQuantityString(R.plurals.zone_check_stand_duration, 3, 3))
+            .assertIsDisplayed()
         compose.onNodeWithText(text(R.string.zone_check_cancel)).performScrollTo().performClick()
         assertEquals(true, cancelled)
     }

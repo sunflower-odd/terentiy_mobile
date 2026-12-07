@@ -3,6 +3,13 @@ package ru.terentiy.mobile.data.repository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import ru.terentiy.mobile.data.local.SessionHolder
+import ru.terentiy.mobile.data.remote.toHistoryEvent
+import ru.terentiy.mobile.domain.EventHistoryKey
 import ru.terentiy.mobile.data.local.AppSettings
 import ru.terentiy.mobile.data.local.DataSourceMode
 import ru.terentiy.mobile.data.repository.demo.DemoAgentsRepository
@@ -16,6 +23,7 @@ import ru.terentiy.mobile.data.repository.demo.DemoZonesRepository
 import ru.terentiy.mobile.domain.ZoneDraft
 import ru.terentiy.mobile.domain.CurrentFrame
 import ru.terentiy.mobile.domain.Zone
+import ru.terentiy.mobile.domain.ZoneRule
 import ru.terentiy.mobile.domain.ZonePatch
 import ru.terentiy.mobile.domain.ZoneBindingSession
 import ru.terentiy.mobile.domain.Agent
@@ -50,7 +58,7 @@ class SwitchingAuthRepository @Inject constructor(
     private suspend fun current(): AuthRepository =
         if (settings.currentDataSourceMode() == DataSourceMode.DEMO) demo else network
 
-    override suspend fun restoreServerUrl() = current().restoreServerUrl()
+    override suspend fun restoreServerUrl() = network.restoreServerUrl()
 
     override suspend fun checkServer(url: String) = current().checkServer(url)
 
@@ -86,7 +94,26 @@ class SwitchingEventsRepository @Inject constructor(
     private val settings: AppSettings,
     private val network: NetworkEventsRepository,
     private val demo: DemoEventsRepository,
+    sessions: SessionHolder,
+    private val inbox: MobileEventInbox,
 ) : EventsRepository {
+
+    override val historyKey: Flow<EventHistoryKey?> = combine(
+        settings.dataSourceMode, settings.serverUrl, sessions.session,
+    ) { mode, url, session ->
+        when {
+            session == null -> null
+            mode == DataSourceMode.DEMO -> EventHistoryKey.Demo
+            else -> url.toHttpUrlOrNull()?.let { address ->
+                val server = okhttp3.HttpUrl.Builder()
+                    .scheme(address.scheme).host(address.host).port(address.port).build()
+                EventHistoryKey(server.toString(), session.householdId)
+            }
+        }
+    }.distinctUntilChanged()
+
+    override fun localEvents(key: EventHistoryKey): Flow<List<FallEvent>> =
+        inbox.observe(key).map { items -> items.mapNotNull { it.toHistoryEvent() } }
 
     override suspend fun events(agentId: String?): List<FallEvent> = current().events(agentId)
 
@@ -111,6 +138,9 @@ class SwitchingZonesRepository @Inject constructor(
 
     override suspend fun create(agentId: String, cameraId: String, draft: ZoneDraft): Zone =
         current().create(agentId, cameraId, draft)
+
+    override suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone =
+        current().setMonitoring(zone, enabled, rules)
 
     override suspend fun patch(agentId: String, cameraId: String, zoneId: String, revision: Int, patch: ZonePatch): Zone =
         current().patch(agentId, cameraId, zoneId, revision, patch)

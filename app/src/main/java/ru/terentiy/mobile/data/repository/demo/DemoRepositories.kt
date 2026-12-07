@@ -353,10 +353,22 @@ class DemoZonesRepository @Inject constructor() : ZonesRepository {
                 referenceMediaId = DemoScenario.DEMO_FRAME_MEDIA_ID,
                 state = ZoneState.DRAFT,
                 version = 1,
-                enabled = draft.enabled,
+                enabled = false,
                 rules = draft.rules.withIds(),
             ).also { zones += it }
         }
+    }
+
+    override suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone = mutex.withLock {
+        val index = zones.indexOfFirst { it.id == zone.id }
+        if (index < 0) throw AppError.ZoneNotFound
+        val current = zones[index]
+        if (current.revision != zone.revision || enabled && (current.enabled || current.state != ZoneState.BOUND)) {
+            throw AppError.ZoneConflict
+        }
+        if (current.enabled == enabled) return@withLock current
+        current.copy(enabled = enabled, rules = if (enabled) rules.withIds() else current.rules,
+            enabledAt = if (enabled) Instant.now() else null, revision = current.revision + 1).also { zones[index] = it }
     }
 
     override suspend fun patch(agentId: String, cameraId: String, zoneId: String, revision: Int, patch: ZonePatch): Zone {
@@ -367,6 +379,7 @@ class DemoZonesRepository @Inject constructor() : ZonesRepository {
             val zone = zones[index]
             if (zone.revision != revision) throw AppError.ZoneConflict
             if (patch.empty) return@withLock zone
+            if (zone.enabled && patch.rules != null && patch.redraw == null) throw AppError.ZoneConflict
             val redraw = patch.redraw
             zone.copy(
                 name = patch.name?.trim() ?: zone.name,
@@ -375,7 +388,8 @@ class DemoZonesRepository @Inject constructor() : ZonesRepository {
                 state = if (redraw != null) ZoneState.DRAFT else zone.state,
                 version = if (redraw != null) zone.version + 1 else zone.version,
                 revision = zone.revision + 1,
-                enabled = patch.enabled ?: zone.enabled,
+                enabled = redraw == null && zone.enabled,
+                enabledAt = zone.enabledAt.takeIf { redraw == null },
                 rules = patch.rules?.withIds() ?: zone.rules,
             ).also { zones[index] = it }
         }

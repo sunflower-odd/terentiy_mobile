@@ -144,7 +144,7 @@ private fun EventListItem(row: EventRow, onClick: () -> Unit) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.event_fall),
+                    text = row.event.title() + row.event.zoneName?.let { " · $it" }.orEmpty(),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
