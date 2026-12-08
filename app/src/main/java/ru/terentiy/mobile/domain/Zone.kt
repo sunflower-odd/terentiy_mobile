@@ -34,12 +34,23 @@ data class Zone(
     val enabledAt: Instant? = null,
     /** Условия тревоги. Приложение показывает и меняет первое; остальные сохраняет как есть. */
     val rules: List<ZoneRule> = listOf(ZoneRule()),
+    val viewStatus: ZoneViewStatus = ZoneViewStatus.READY,
 ) {
     /** Правило, которое видит пользователь. У зоны без правил — значение по умолчанию. */
     val rule: ZoneRule get() = rules.firstOrNull() ?: ZoneRule()
 
     /** Зона следит: проверена и включена. Непроверенную включить нельзя. */
-    val active: Boolean get() = enabled && state == ZoneState.BOUND
+    val active: Boolean get() = enabled && state == ZoneState.BOUND && viewStatus == ZoneViewStatus.READY
+}
+
+enum class ZoneViewStatus {
+    READY, WAITING, UNAVAILABLE, REDRAW;
+
+    val canRedraw: Boolean get() = this == UNAVAILABLE || this == REDRAW
+
+    companion object {
+        fun parse(raw: String): ZoneViewStatus = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: WAITING
+    }
 }
 
 /**
@@ -135,6 +146,7 @@ data class ZoneObservation(
     val mediaId: String,
     val point: ZonePoint,
     val inZone: Boolean,
+    val polygon: List<ZonePoint>? = null,
 )
 
 /** Причина неудачной проверки. Незнакомый код — [UNKNOWN]. */
@@ -144,6 +156,7 @@ enum class ZoneBindingFailure(val wire: String?) {
     NO_SUPPORT_POINT("no_reliable_support_point"),
     NOT_INSIDE("insufficient_inside_observations"),
     ZONE_CHANGED("zone_version_changed"),
+    CAMERA_VIEW_CHANGED("camera_view_changed"),
     UNKNOWN(null);
 
     companion object {
@@ -158,7 +171,13 @@ data class CurrentFrame(
     val capturedAt: Instant?,
     val width: Int,
     val height: Int,
+    val zoneProjections: Map<String, ZoneProjection>? = null,
+    val zoneViewStatuses: Map<String, ZoneViewSnapshot> = emptyMap(),
 )
+
+data class ZoneProjection(val version: Int, val polygon: List<ZonePoint>)
+
+data class ZoneViewSnapshot(val version: Int, val status: ZoneViewStatus)
 
 /** Новая выключенная зона с контуром на кадре [referenceFrameId] и условиями тревоги. */
 data class ZoneDraft(

@@ -131,8 +131,8 @@ class SwitchingZonesRepository @Inject constructor(
     private val demo: DemoZonesRepository,
 ) : ZonesRepository {
 
-    override suspend fun currentFrame(agentId: String, cameraId: String): CurrentFrame =
-        current().currentFrame(agentId, cameraId)
+    override suspend fun currentFrame(agentId: String, cameraId: String, latest: Boolean): CurrentFrame =
+        current().currentFrame(agentId, cameraId, latest)
 
     override suspend fun zones(agentId: String, cameraId: String): List<Zone> = current().zones(agentId, cameraId)
 

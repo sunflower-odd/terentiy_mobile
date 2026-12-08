@@ -17,6 +17,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -32,6 +35,7 @@ import ru.terentiy.mobile.data.repository.EventsRepository
 import ru.terentiy.mobile.data.repository.ZonesRepository
 import ru.terentiy.mobile.domain.preferredCamera
 import ru.terentiy.mobile.domain.EventHistoryKey
+import ru.terentiy.mobile.domain.EventKind
 import ru.terentiy.mobile.domain.MediaPayload
 import ru.terentiy.mobile.domain.Zone
 import ru.terentiy.mobile.domain.ZonePatch
@@ -43,6 +47,8 @@ import ru.terentiy.mobile.domain.ZoneBindingState
 import ru.terentiy.mobile.domain.ZoneDraft
 import ru.terentiy.mobile.domain.ZoneGeometry
 import ru.terentiy.mobile.domain.ZoneObservation
+import ru.terentiy.mobile.domain.ZoneProjection
+import ru.terentiy.mobile.domain.ZoneViewStatus
 import ru.terentiy.mobile.domain.ZonePoint
 import ru.terentiy.mobile.domain.ZoneSchedule
 import ru.terentiy.mobile.domain.ZoneState
@@ -61,9 +67,12 @@ data class EditedZone(
     val rule: ZoneRule = ZoneRule(),
     val original: Zone? = null,
     val resumeAfterSaveFailure: Boolean = false,
+    val frameBaseline: List<ZonePoint>? = null,
+    val needsRedraw: Boolean = false,
 ) {
     /** Контур изменён: при сохранении нужен свежий кадр, проверка зоны сбросится. */
-    val redrawn: Boolean get() = original == null || points != original.polygon
+    val redrawn: Boolean get() = needsRedraw || original == null || points != (frameBaseline ?: original.polygon)
+    val hasPointEdits: Boolean get() = points != (frameBaseline ?: original?.polygon.orEmpty())
 }
 
 /**
@@ -154,12 +163,19 @@ data class ZonesUiState(
     /** Зоны, у которых переключатель сейчас сохраняется на сервере. */
     val switchingZoneIds: Set<String> = emptySet(),
     val interruptedZoneIds: Set<String> = emptySet(),
+    val frameProjections: Map<String, ZoneProjection> = emptyMap(),
 ) {
     val editing: Boolean get() = edited != null
     val canAdd: Boolean get() = !loading && !noAgent && !editing && check == null && zones.size < ZoneGeometry.MAX_ZONES
 
     /** Зоны, которые рисуются контуром: все, кроме редактируемой. */
-    val shownZones: List<Zone> get() = zones.filter { it.id != edited?.id }
+    val shownZones: List<Zone> get() = zones.mapNotNull { zone ->
+        if (zone.id == edited?.id || zone.viewStatus != ZoneViewStatus.READY) return@mapNotNull null
+        val points = if (zone.referenceFrameId == frameId) zone.polygon else {
+            frameProjections[zone.id]?.takeIf { it.version == zone.version }?.polygon
+        }
+        points?.let { zone.copy(polygon = it) }
+    }
 
     // Массив байтов сравнивается по ссылке, из-за чего Compose считал бы
     // состояние изменившимся зря.
@@ -171,7 +187,8 @@ data class ZonesUiState(
             frameId == other.frameId && frameCapturedAt == other.frameCapturedAt &&
             frameLoading == other.frameLoading && saving == other.saving &&
             errorRes == other.errorRes && problemRes == other.problemRes && check == other.check &&
-            alertEditor == other.alertEditor && switchingZoneIds == other.switchingZoneIds && interruptedZoneIds == other.interruptedZoneIds
+            alertEditor == other.alertEditor && switchingZoneIds == other.switchingZoneIds && interruptedZoneIds == other.interruptedZoneIds &&
+            frameProjections == other.frameProjections
     }
 
     override fun hashCode(): Int {
@@ -182,7 +199,7 @@ data class ZonesUiState(
         result = 31 * result + loading.hashCode() + frameLoading.hashCode() + saving.hashCode()
         result = 31 * result + (check?.hashCode() ?: 0)
         result = 31 * result + (alertEditor?.hashCode() ?: 0) + switchingZoneIds.hashCode()
-        return 31 * result + interruptedZoneIds.hashCode()
+        return 31 * (31 * result + interruptedZoneIds.hashCode()) + frameProjections.hashCode()
     }
 }
 
@@ -237,6 +254,15 @@ class ZonesViewModel @Inject constructor(
                 val zones = zonesRepository.zones(agent.id, agent.cameraId)
                 showZones(zones, restoreConfirmed = true)
                 _state.update { it.copy(loading = false, noAgent = false) }
+                scope?.let { key ->
+                    events.localEvents(key)
+                        .map { history -> history.lastOrNull {
+                            it.agentId == agent.id && (it.kind == EventKind.CAMERA_SHIFTED || it.kind == EventKind.CAMERA_VIEW_UNAVAILABLE)
+                        }?.id }
+                        .distinctUntilChanged()
+                        .filterNotNull()
+                        .collect { refreshZones() }
+                }
             } catch (error: AppError) {
                 _state.update { it.copy(loading = false, errorRes = error.messageRes()) }
             }
@@ -252,17 +278,47 @@ class ZonesViewModel @Inject constructor(
         _state.update { it.copy(frameLoading = true, errorRes = null) }
         viewModelScope.launch {
             try {
-                val frame = zonesRepository.currentFrame(agent, camera)
+                val edited = _state.value.edited
+                val latest = afterExpired || edited?.needsRedraw == true || (edited != null && edited.original == null)
+                val frame = zonesRepository.currentFrame(agent, camera, latest)
                 val bytes = image(frame.mediaId)
                 _state.update {
-                    val review = it.editing && (afterExpired || frame.frameId != it.frameId) &&
-                        it.edited?.points?.isNotEmpty() == true
+                    val edited = it.edited
+                    val projections = frame.zoneProjections
+                    val differentFrame = frame.frameId != it.frameId
+                    if (differentFrame && edited?.hasPointEdits == true && !afterExpired) {
+                        return@update it.copy(frameLoading = false, errorRes = R.string.zone_keep_drawing_frame)
+                    }
+                    val review = (afterExpired || differentFrame) && edited?.points?.isNotEmpty() == true
+                    val updated = if (differentFrame && edited != null) {
+                        val projected = edited.original?.let { zone ->
+                            projections?.get(zone.id)?.takeIf { it.version == zone.version }?.polygon
+                        }
+                        val startingOver = edited.needsRedraw && edited.points.isEmpty()
+                        val points = if (startingOver || edited.hasPointEdits) emptyList() else projected.orEmpty()
+                        edited.copy(
+                            points = points,
+                            frameBaseline = points,
+                            needsRedraw = edited.needsRedraw || edited.original != null && points.isEmpty(),
+                        )
+                    } else edited
                     it.copy(
                         frameLoading = false,
                         frame = bytes,
                         frameId = frame.frameId,
                         frameCapturedAt = frame.capturedAt,
-                        errorRes = R.string.zone_review_updated_frame.takeIf { review },
+                        frameProjections = projections.orEmpty(),
+                        zones = it.zones.map { zone ->
+                            val snapshot = frame.zoneViewStatuses[zone.id]?.takeIf { it.version == zone.version }
+                            if (snapshot == null || zone.viewStatus == ZoneViewStatus.REDRAW) zone
+                            else zone.copy(viewStatus = snapshot.status)
+                        },
+                        edited = updated,
+                        errorRes = when {
+                            afterExpired && review -> R.string.zone_redraw_on_new_frame
+                            updated?.needsRedraw == true && updated.points.isEmpty() -> R.string.zone_redraw_on_new_frame
+                            else -> null
+                        },
                     )
                 }
             } catch (error: AppError) {
@@ -272,8 +328,15 @@ class ZonesViewModel @Inject constructor(
     }
 
     fun startNew() {
-        if (!_state.value.canAdd) return
-        _state.update { it.copy(edited = EditedZone(), problemRes = null, errorRes = null) }
+        val state = _state.value
+        if (!state.canAdd || state.frameLoading || state.saving) return
+        _state.update {
+            it.copy(
+                edited = EditedZone(), frame = null, frameId = null, frameCapturedAt = null,
+                frameProjections = emptyMap(), problemRes = null, errorRes = null,
+            )
+        }
+        fetchFrame(afterExpired = false)
     }
 
     /**
@@ -282,17 +345,29 @@ class ZonesViewModel @Inject constructor(
      */
     fun edit(zoneId: String) {
         val state = _state.value
-        if (state.check != null || state.frameLoading || state.saving || zoneId in state.interruptedZoneIds || zoneId in state.switchingZoneIds) return
-        val zone = _state.value.zones.firstOrNull { it.id == zoneId } ?: return
+        if (state.check != null || state.frameLoading || state.saving || zoneId in state.switchingZoneIds) return
+        val zone = state.zones.firstOrNull { it.id == zoneId } ?: return
+        if (zoneId in state.interruptedZoneIds && !zone.viewStatus.canRedraw) return
         _state.update {
             it.copy(
-                edited = EditedZone(zone.id, zone.revision, zone.name, zone.polygon, zone.rule, original = zone),
+                edited = EditedZone(
+                    zone.id, zone.revision, zone.name,
+                    if (zone.viewStatus.canRedraw) emptyList() else zone.polygon,
+                    zone.rule, original = zone,
+                    frameBaseline = emptyList<ZonePoint>().takeIf { zone.viewStatus.canRedraw },
+                    needsRedraw = zone.viewStatus.canRedraw,
+                ),
                 problemRes = null,
                 errorRes = null,
             )
         }
+        if (zone.viewStatus.canRedraw) {
+            _state.update { it.copy(frame = null, frameId = null, frameCapturedAt = null, frameProjections = emptyMap()) }
+            fetchFrame()
+            return
+        }
         if (_state.value.frameId == zone.referenceFrameId) return
-        _state.update { it.copy(frameLoading = true, frame = null, frameId = null, frameCapturedAt = null) }
+        _state.update { it.copy(frameLoading = true, frame = null, frameId = null, frameCapturedAt = null, frameProjections = emptyMap()) }
         viewModelScope.launch {
             try {
                 val bytes = image(zone.referenceMediaId)
@@ -322,7 +397,9 @@ class ZonesViewModel @Inject constructor(
 
     fun undoPoint() = change { it.copy(points = it.points.dropLast(1)) }
 
-    fun clearPoints() = change { it.copy(points = emptyList()) }
+    fun clearPoints() = change {
+        it.copy(points = emptyList(), frameBaseline = emptyList(), needsRedraw = true)
+    }
 
     fun save() {
         val agent = agentId ?: return
@@ -333,6 +410,7 @@ class ZonesViewModel @Inject constructor(
         val problem = when {
             edited.name.isBlank() -> R.string.zone_problem_name
             edited.redrawn && state.frameId == null -> R.string.zone_no_frame
+            !edited.redrawn -> null
             else -> when (ZoneGeometry.problem(edited.points)) {
                 ZoneGeometry.Problem.TOO_FEW_POINTS -> R.string.zone_problem_few_points
                 ZoneGeometry.Problem.TOO_MANY_POINTS -> R.string.zone_problem_many_points
@@ -419,7 +497,7 @@ class ZonesViewModel @Inject constructor(
         val state = _state.value
         if (zoneId in state.switchingZoneIds) return
         val zone = state.zones.firstOrNull { it.id == zoneId } ?: return
-        if (zone.enabled == enabled || zone.state != ZoneState.BOUND) return
+        if (zone.enabled == enabled || zone.state != ZoneState.BOUND || enabled && zone.viewStatus == ZoneViewStatus.REDRAW) return
         _state.update {
             it.copy(
                 zones = it.zones.map { item -> if (item.id == zoneId) item.copy(enabled = enabled) else item },
@@ -580,7 +658,7 @@ class ZonesViewModel @Inject constructor(
         val key = scope
         val interrupted = mutableSetOf<String>()
         val restored = zones.map { zone ->
-            if (key == null || zone.enabled || zone.state != ZoneState.BOUND) return@map zone
+            if (key == null || zone.enabled || zone.state != ZoneState.BOUND || zone.viewStatus == ZoneViewStatus.REDRAW) return@map zone
             try {
                 val pending = recovery.read(key, zone)?.takeIf { it.matches(zone) } ?: return@map zone
                 interrupted += zone.id
@@ -732,7 +810,7 @@ class ZonesViewModel @Inject constructor(
                 failure = session.failure,
             )
         }
-        session.observation?.mediaId?.let(frames::load)
+        session.observation?.let { frames.load(it.mediaId, it.polygon) }
     }
 
     /**
@@ -744,13 +822,13 @@ class ZonesViewModel @Inject constructor(
         private var job: Job? = null
         private var requested: String? = null
 
-        fun load(mediaId: String) {
+        fun load(mediaId: String, polygon: List<ZonePoint>? = null) {
             if (mediaId == requested || job?.isActive == true) return
             requested = mediaId
             job = scope.launch {
                 try {
                     val bytes = image(mediaId)
-                    updateCheck(attempt) { it.copy(frame = bytes, frameMediaId = mediaId) }
+                    updateCheck(attempt) { it.copy(frame = bytes, frameMediaId = mediaId, polygon = polygon ?: it.polygon) }
                 } catch (error: AppError) {
                     Timber.w(error, "Кадр проверки зоны не загрузился")
                 }
@@ -775,6 +853,11 @@ class ZonesViewModel @Inject constructor(
             // Не страшно: сервер сам завершит сессию по таймауту.
             Timber.w(error, "Проверку зоны не удалось отменить")
         }
+    }
+
+    suspend fun refreshViewStatus() {
+        val state = _state.value
+        if (!state.saving && state.switchingZoneIds.isEmpty() && state.alertEditor?.saving != true) refreshZones()
     }
 
     private suspend fun refreshZones() {

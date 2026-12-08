@@ -154,7 +154,7 @@ private fun CheckFrame(check: ZoneCheck) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val toScreen = { p: ZonePoint -> Offset(p.x * size.width, p.y * size.height) }
                 drawZone(check.polygon, zoneColor, filled = true, toScreen = toScreen)
-                check.observation?.let { observation ->
+                check.observation?.takeIf { it.mediaId == check.frameMediaId }?.let { observation ->
                     val center = toScreen(observation.point)
                     val color = if (observation.inZone) zoneColor else outside
                     drawCircle(color = Color.White, radius = 12.dp.toPx(), center = center)
@@ -183,6 +183,7 @@ private fun ZoneCheck.failureRes(): Int = when {
         ZoneBindingFailure.NO_SUPPORT_POINT -> R.string.zone_check_failure_no_point
         ZoneBindingFailure.NOT_INSIDE -> R.string.zone_check_failure_not_inside
         ZoneBindingFailure.ZONE_CHANGED -> R.string.zone_check_failure_zone_changed
+        ZoneBindingFailure.CAMERA_VIEW_CHANGED -> R.string.zone_camera_view_changed
         ZoneBindingFailure.UNKNOWN, null -> R.string.zone_check_failure_unknown
     }
 }

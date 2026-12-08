@@ -70,7 +70,11 @@ interface TerentiyApi {
 
     /** Последний кадр камеры для разметки. Сам JPEG — через [media]. */
     @GET("api/v1/agents/{agentId}/cameras/{cameraId}/current-frame")
-    suspend fun currentFrame(@Path("agentId") agentId: String, @Path("cameraId") cameraId: String): CurrentFrameDto
+    suspend fun currentFrame(
+        @Path("agentId") agentId: String,
+        @Path("cameraId") cameraId: String,
+        @Query("latest") latest: Boolean? = null,
+    ): CurrentFrameDto
 
     @GET("api/v1/agents/{agentId}/cameras/{cameraId}/zones")
     suspend fun zones(@Path("agentId") agentId: String, @Path("cameraId") cameraId: String): ZoneListDto

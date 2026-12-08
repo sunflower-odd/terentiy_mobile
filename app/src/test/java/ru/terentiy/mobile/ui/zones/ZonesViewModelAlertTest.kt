@@ -32,6 +32,9 @@ import ru.terentiy.mobile.domain.Zone
 import ru.terentiy.mobile.domain.ZoneBindingSession
 import ru.terentiy.mobile.domain.ZoneDraft
 import ru.terentiy.mobile.domain.ZonePatch
+import ru.terentiy.mobile.domain.ZoneProjection
+import ru.terentiy.mobile.domain.ZoneViewSnapshot
+import ru.terentiy.mobile.domain.ZoneViewStatus
 import ru.terentiy.mobile.domain.ZonePoint
 import ru.terentiy.mobile.domain.ZoneRule
 import ru.terentiy.mobile.domain.ZoneSchedule
@@ -65,14 +68,17 @@ class ZonesViewModelAlertTest {
         val patches = mutableListOf<Pair<Int, ZonePatch>>()
         val created = mutableListOf<ZoneDraft>()
         var frameRequests = 0
+        val latestRequests = mutableListOf<Boolean>()
         var failWith: AppError? = null
         var failNewRules = false
         var loseDisableResponse = false
         var expireNextPatch = false
+        var latestFrame = CurrentFrame("frame-2", "media-2", null, 640, 480)
 
-        override suspend fun currentFrame(agentId: String, cameraId: String): CurrentFrame {
+        override suspend fun currentFrame(agentId: String, cameraId: String, latest: Boolean): CurrentFrame {
             frameRequests++
-            return CurrentFrame("frame-2", "media-2", null, 640, 480)
+            latestRequests += latest
+            return latestFrame
         }
 
         override suspend fun zones(agentId: String, cameraId: String) = list
@@ -283,10 +289,8 @@ class ZonesViewModelAlertTest {
     fun `новая зона уходит вместе с условием тревоги`() = runTest(dispatcher) {
         val vm = viewModel()
         advanceUntilIdle()
-        vm.fetchFrame()
-        advanceUntilIdle()
-
         vm.startNew()
+        advanceUntilIdle()
         triangle.forEach(vm::addPoint)
         vm.setName("Окно")
         vm.openDraftAlert()
@@ -297,7 +301,7 @@ class ZonesViewModelAlertTest {
         vm.save()
         advanceUntilIdle()
 
-        assertEquals(1, zones.frameRequests)
+        assertEquals(listOf(true), zones.latestRequests)
         val draft = zones.created.single()
         assertEquals(listOf(ZoneRule(trigger = ZoneTrigger.EXIT, schedule = ZoneSchedule.DEFAULT_NIGHT)), draft.rules)
         assertEquals("frame-2", draft.referenceFrameId)
@@ -320,7 +324,7 @@ class ZonesViewModelAlertTest {
     }
 
     @Test
-    fun `просроченный кадр заменяется только перед повторным подтверждением`() = runTest(dispatcher) {
+    fun `контур с просроченного кадра надо нарисовать заново`() = runTest(dispatcher) {
         val vm = viewModel()
         advanceUntilIdle()
 
@@ -334,9 +338,14 @@ class ZonesViewModelAlertTest {
         assertEquals("frame-1", zones.patches.single().second.redraw?.referenceFrameId)
         assertEquals(1, zones.frameRequests)
         assertEquals("frame-2", vm.state.value.frameId)
-        assertEquals(R.string.zone_review_updated_frame, vm.state.value.errorRes)
-        assertNotNull(vm.state.value.edited)
+        assertEquals(R.string.zone_redraw_on_new_frame, vm.state.value.errorRes)
+        assertTrue(vm.state.value.edited!!.points.isEmpty())
 
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(1, zones.patches.size)
+
+        triangle.forEach(vm::addPoint)
         vm.save()
         advanceUntilIdle()
         val patch = zones.patches.last().second
@@ -345,6 +354,97 @@ class ZonesViewModelAlertTest {
         assertEquals(1, zones.frameRequests)
         assertNull(patch.name)
         assertNull(patch.rules)
+    }
+
+    @Test
+    fun `свежий вид показывает проекцию, а обновление не меняет разметку зоны`() = runTest(dispatcher) {
+        val moved = triangle.map { it.copy(x = it.x + 0.04f) }
+        zones.latestFrame = zones.latestFrame.copy(zoneProjections = mapOf(zone.id to ZoneProjection(zone.version, moved)))
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.fetchFrame()
+        advanceUntilIdle()
+        assertEquals(moved, vm.state.value.shownZones.single().polygon)
+        assertEquals(triangle, vm.state.value.zones.single().polygon)
+
+        vm.edit(zone.id)
+        advanceUntilIdle()
+        vm.fetchFrame()
+        advanceUntilIdle()
+        assertEquals(moved, vm.state.value.edited!!.points)
+
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(zones.patches.isEmpty())
+    }
+
+    @Test
+    fun `после сброса контура можно начать заново на последнем кадре`() = runTest(dispatcher) {
+        zones.latestFrame = zones.latestFrame.copy(
+            zoneProjections = mapOf(zone.id to ZoneProjection(zone.version, triangle)),
+        )
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.edit(zone.id)
+        advanceUntilIdle()
+        vm.movePoint(0, ZonePoint(0.1f, 0.4f))
+
+        vm.fetchFrame()
+        advanceUntilIdle()
+        assertEquals("frame-1", vm.state.value.frameId)
+        assertEquals(R.string.zone_keep_drawing_frame, vm.state.value.errorRes)
+
+        vm.clearPoints()
+        vm.fetchFrame()
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), zones.latestRequests)
+        assertEquals("frame-2", vm.state.value.frameId)
+        assertTrue(vm.state.value.edited!!.points.isEmpty())
+
+        triangle.forEach(vm::addPoint)
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("frame-2", zones.patches.single().second.redraw?.referenceFrameId)
+    }
+
+    @Test
+    fun `потерянная привязка скрывает контур и открывает чистый свежий кадр`() = runTest(dispatcher) {
+        zones.list = listOf(zone.copy(viewStatus = ZoneViewStatus.REDRAW))
+        zones.latestFrame = zones.latestFrame.copy(
+            zoneProjections = emptyMap(), zoneViewStatuses = mapOf(zone.id to ZoneViewSnapshot(zone.version, ZoneViewStatus.REDRAW)),
+        )
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.fetchFrame()
+        advanceUntilIdle()
+
+        assertFalse(vm.state.value.zones.single().active)
+        assertTrue(vm.state.value.shownZones.isEmpty())
+
+        vm.edit(zone.id)
+        advanceUntilIdle()
+        assertEquals("frame-2", vm.state.value.frameId)
+        assertEquals(listOf(false, true), zones.latestRequests)
+        assertTrue(vm.state.value.edited!!.points.isEmpty())
+        assertTrue(vm.state.value.edited!!.redrawn)
+
+        triangle.forEach(vm::addPoint)
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("frame-2", zones.patches.single().second.redraw?.referenceFrameId)
+    }
+
+    @Test
+    fun `временная пауза снимается после обновления состояния с сервера`() = runTest(dispatcher) {
+        zones.list = listOf(zone.copy(viewStatus = ZoneViewStatus.UNAVAILABLE))
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.zones.single().active)
+
+        zones.list = listOf(zone)
+        vm.refreshViewStatus()
+        assertTrue(vm.state.value.zones.single().active)
     }
 
     @Test

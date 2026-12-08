@@ -321,7 +321,7 @@ class DemoZonesRepository @Inject constructor() : ZonesRepository {
     private val mutex = Mutex()
     private val zones = mutableListOf<Zone>()
 
-    override suspend fun currentFrame(agentId: String, cameraId: String): CurrentFrame {
+    override suspend fun currentFrame(agentId: String, cameraId: String, latest: Boolean): CurrentFrame {
         delay(DemoScenario.NETWORK_FEEL_MS)
         return CurrentFrame(
             frameId = DEMO_FRAME_ID,

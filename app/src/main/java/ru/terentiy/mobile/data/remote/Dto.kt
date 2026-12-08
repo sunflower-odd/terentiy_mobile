@@ -96,7 +96,15 @@ data class CurrentFrameDto(
     @SerialName("captured_at") val capturedAt: String? = null,
     val width: Int = 0,
     val height: Int = 0,
+    @SerialName("zone_projections") val zoneProjections: Map<String, ZoneProjectionDto>? = null,
+    @SerialName("zone_view_statuses") val zoneViewStatuses: Map<String, ZoneViewSnapshotDto> = emptyMap(),
 )
+
+@Serializable
+data class ZoneProjectionDto(val version: Int, val polygon: List<List<Double>>)
+
+@Serializable
+data class ZoneViewSnapshotDto(val version: Int, val status: String)
 
 /** Зона камеры. Вершины — доли кадра `reference_frame_id`: `[[x, y], ...]`. */
 @Serializable
@@ -111,6 +119,7 @@ data class ZoneDto(
     val state: String = "draft",
     val version: Int = 1,
     val revision: Int = 1,
+    @SerialName("view_status") val viewStatus: String = "ready",
     val enabled: Boolean = true,
     @SerialName("enabled_at") val enabledAt: String? = null,
     /** `null` — сервер без правил (до 0004_zone_rules): у зоны правило по умолчанию. */
@@ -205,6 +214,7 @@ data class ZoneAnchorObservationDto(
     @SerialName("media_id") val mediaId: String = "",
     val point: NormalizedPointDto? = null,
     @SerialName("in_zone") val inZone: Boolean = false,
+    val polygon: List<List<Double>>? = null,
 )
 
 @Serializable

@@ -60,6 +60,8 @@ sealed class AppError : Exception() {
     /** Зону изменили с другого устройства, пока её редактировали здесь. */
     data object ZoneConflict : AppError()
 
+    data object CameraViewChanged : AppError()
+
     /** Зону сейчас проверяет сервер — менять её нельзя. */
     data object ZoneBusy : AppError()
 

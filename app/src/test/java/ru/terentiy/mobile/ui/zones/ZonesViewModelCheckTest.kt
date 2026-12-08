@@ -75,7 +75,7 @@ class ZonesViewModelCheckTest {
         val startedVersions = mutableListOf<Int>()
         val cancelled = mutableListOf<String>()
 
-        override suspend fun currentFrame(agentId: String, cameraId: String) = CurrentFrame("frame-1", "media-ref", null, 640, 480)
+        override suspend fun currentFrame(agentId: String, cameraId: String, latest: Boolean) = CurrentFrame("frame-1", "media-ref", null, 640, 480)
         override suspend fun zones(agentId: String, cameraId: String) = list
         override suspend fun create(agentId: String, cameraId: String, draft: ZoneDraft) = error("not used")
         override suspend fun setMonitoring(zone: Zone, enabled: Boolean, rules: List<ZoneRule>): Zone = error("unused")
