@@ -380,6 +380,35 @@ class ZonesViewModelAlertTest {
     }
 
     @Test
+    fun `после сброса контура можно начать заново на последнем кадре`() = runTest(dispatcher) {
+        zones.latestFrame = zones.latestFrame.copy(
+            zoneProjections = mapOf(zone.id to ZoneProjection(zone.version, triangle)),
+        )
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.edit(zone.id)
+        advanceUntilIdle()
+        vm.movePoint(0, ZonePoint(0.1f, 0.4f))
+
+        vm.fetchFrame()
+        advanceUntilIdle()
+        assertEquals("frame-1", vm.state.value.frameId)
+        assertEquals(R.string.zone_keep_drawing_frame, vm.state.value.errorRes)
+
+        vm.clearPoints()
+        vm.fetchFrame()
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), zones.latestRequests)
+        assertEquals("frame-2", vm.state.value.frameId)
+        assertTrue(vm.state.value.edited!!.points.isEmpty())
+
+        triangle.forEach(vm::addPoint)
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("frame-2", zones.patches.single().second.redraw?.referenceFrameId)
+    }
+
+    @Test
     fun `потерянная привязка скрывает контур и открывает чистый свежий кадр`() = runTest(dispatcher) {
         zones.list = listOf(zone.copy(viewStatus = ZoneViewStatus.REDRAW))
         zones.latestFrame = zones.latestFrame.copy(

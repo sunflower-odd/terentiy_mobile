@@ -294,7 +294,8 @@ class ZonesViewModel @Inject constructor(
                         val projected = edited.original?.let { zone ->
                             projections?.get(zone.id)?.takeIf { it.version == zone.version }?.polygon
                         }
-                        val points = if (edited.hasPointEdits) emptyList() else projected.orEmpty()
+                        val startingOver = edited.needsRedraw && edited.points.isEmpty()
+                        val points = if (startingOver || edited.hasPointEdits) emptyList() else projected.orEmpty()
                         edited.copy(
                             points = points,
                             frameBaseline = points,
@@ -396,7 +397,9 @@ class ZonesViewModel @Inject constructor(
 
     fun undoPoint() = change { it.copy(points = it.points.dropLast(1)) }
 
-    fun clearPoints() = change { it.copy(points = emptyList()) }
+    fun clearPoints() = change {
+        it.copy(points = emptyList(), frameBaseline = emptyList(), needsRedraw = true)
+    }
 
     fun save() {
         val agent = agentId ?: return
